@@ -1,6 +1,6 @@
 # Have any of the emulators been updated?
 
-Checked automatically, weekly. **Last checked: 23 November 2026, 18:47 UTC.**
+Checked automatically, weekly. **Last checked: 30 November 2026, 19:46 UTC.**
 
 Written by `scripts/check-core-updates.sh`. Do not edit by hand; it is overwritten.
 
@@ -30,18 +30,18 @@ hundred tidy-ups.
 | Console | New changes since ours | Newest change | Our patches still fit | Our locked version |
 | --- | --- | --- | --- | --- |
 | **NES** | 26 | 2026-11-22 | — | `ac0d00a7` |
-| **NES and SNES, Mesen 2 with Continuum patches** | 8 | 2026-11-20 | no (mesen2) | `4c4e069f` |
-| **SNES, bsnes with a Continuum patch** | 7 | 2026-11-23 | yes | `05439f96` |
-| **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch** (skipped `426d4eb6` on 16 October 2026: only the desktop app and the file-based save code changed; the emulator Continuum builds is the same; newer code since) | 78 | 2026-11-22 | yes | `4a801d22` |
-| **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch** (skipped `2230addc` on 27 October 2026: only its makers' web-browser build changed (a new build job, and two network functions renamed for it, which Continuum never uses); the emulator Continuum builds runs the same code; newer code since) | 4 | 2026-11-21 | no (blastem) | `ab743653` |
-| **PS1, interpreter only** | 37 | 2026-11-22 | yes | `c8816799` |
-| **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core** (skipped `e57860d8` on 12 October 2026: 3-7% slower on the software renderer the app uses; newer code since) | 116 | 2026-11-20 | — | `5ec9909f` |
+| **NES and SNES, Mesen 2 with Continuum patches** | 11 | 2026-11-27 | no (mesen2) | `4c4e069f` |
+| **SNES, bsnes with a Continuum patch** | 12 | 2026-11-25 | yes | `05439f96` |
+| **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch** (skipped `426d4eb6` on 16 October 2026: only the desktop app and the file-based save code changed; the emulator Continuum builds is the same; newer code since) | 93 | 2026-11-29 | yes | `4a801d22` |
+| **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch** (skipped `2230addc` on 27 October 2026: only its makers' web-browser build changed (a new build job, and two network functions renamed for it, which Continuum never uses); the emulator Continuum builds runs the same code; newer code since) | 5 | 2026-11-25 | no (blastem) | `ab743653` |
+| **PS1, interpreter only** | 39 | 2026-11-27 | yes | `c8816799` |
+| **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core** (skipped `e57860d8` on 12 October 2026: 3-7% slower on the software renderer the app uses; newer code since) | 117 | 2026-11-27 | — | `5ec9909f` |
 | **Nintendo DS, software renderer** | 10 | 2026-11-15 | — | `66b5d263` |
-| **TurboGrafx-16 / PC Engine, software renderer** (skipped `4eee99c4` on 27 October 2026: only the Spanish and Swedish translations of its settings changed, and Continuum always shows them in English; the emulator Continuum builds is the same; newer code since) | 3 | 2026-11-20 | — | `3f946f27` |
-| **Nintendo 64, software rasteriser and interpreter** | 482 | 2026-11-21 | yes | `a8280501` |
-| **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)** | 81 | 2026-11-23 | yes | `6daa07ab` |
-| **PSP, Vulkan, IR interpreter (no JIT, no dynarec)** | 2013 | 2026-11-23 | no (ppsspp) | `a838053e` |
-| **Dreamcast, interpreter only (TARGET_NO_REC), optional** | 44 | 2026-11-22 | yes | `80471d57` |
+| **TurboGrafx-16 / PC Engine, software renderer** (skipped `4eee99c4` on 27 October 2026: only the Spanish and Swedish translations of its settings changed, and Continuum always shows them in English; the emulator Continuum builds is the same; newer code since) | 4 | 2026-11-27 | — | `3f946f27` |
+| **Nintendo 64, software rasteriser and interpreter** | 518 | 2026-11-29 | no (parallel_n64_jit) | `a8280501` |
+| **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)** | 108 | 2026-11-30 | yes | `6daa07ab` |
+| **PSP, Vulkan, IR interpreter (no JIT, no dynarec)** | 2209 | 2026-11-30 | no (ppsspp) | `a838053e` |
+| **Dreamcast, interpreter only (TARGET_NO_REC), optional** | 45 | 2026-11-24 | yes | `80471d57` |
 
 Downloaded. The buildbot's build is a different file from ours; that alone does not say
 what changed in it.
@@ -49,8 +49,8 @@ what changed in it.
 | Console | What the buildbot has | Our locked build |
 | --- | --- | --- |
 | **PC Engine CD** | newer build (`805db202`) | `aa2f4dd3` |
-| **Amiga** (skipped `49ef1cd2` on 27 October 2026: same code as ours (5.3.1, 7387937); only rebuilt by the buildbot; newer code since) | newer build (`ddb509bb`) | `6b07a207` |
-| **Commodore 64** | newer build (`3ea7a5a4`) | `4aa92357` |
+| **Amiga** (skipped `49ef1cd2` on 27 October 2026: same code as ours (5.3.1, 7387937); only rebuilt by the buildbot; newer code since) | newer build (`34f561cc`) | `6b07a207` |
+| **Commodore 64** | newer build (`4fd72d5e`) | `4aa92357` |
 | **DOS** | newer build (`ee17e574`) | `26d8a1c0` |
 | **DOOM** (skipped `b5bed4d7` on 28 October 2026: turns the default sound and music volume to max, so DOOM’s sound clips; newer code since) | newer build (`4f6329dd`) | `e7d16803` |
 | **Atari Jaguar** (skipped `024c4337` on 12 October 2026: about 13% slower; newer code since) | newer build (`9f4e0c93`) | `00356c5c` |
@@ -65,39 +65,40 @@ The newest changes, as their authors describe them:
   - x6502: a cycle only advances timestamp
   - ntsc: include the intrinsics header before restrict is defined
 - **NES and SNES, Mesen 2 with Continuum patches**
-  - fix garbled screen when not focused
-  - switch to libretro save interface
-  - expose game boy model when SNES is active
   - add RAW palette
   - raw palette fixes, add cropping options
+  - fix CPU-gobbling filter behavior
+  - libretro: add switch 2 (libounce) build (#15)
+  - bring back per-subcore directories for saves but not for configs (#14)
 - **SNES, bsnes with a Continuum patch**
-  - CX4: Remove extra cycle on DMA to internal RAM (fixes excessive slowdown in Morp
-  - libretro: report that states are incomplete
-  - Merge pull request #63 from sunlollyking/serialization-quirks
-  - libretro: update from upstream, fix merge conflicts
-  - libretro: add Switch 2 (libounce) build
+  - cpu: Fix IRQ timing (snes_frame_timing_test)
+  - libretro: update dynamic link in switch 2 to latest SDK
+  - Fix BSD CI: Let's try a newer version of FreeBSD.
+  - libretro: move libounce artifact to correct location
+  - Merge remote-tracking branch 'bsnes/master'
 - **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch**
-  - Reorganize menu sections
-  - Bump version to 3.9.26
-  - Rework About window with copyable build info
-  - Fix cheat importer with multiple codes. Fix #212
-  - Pace frames by the clock and drop slow dividers
+  - Make debugger honor Start Paused, add MCP option
+  - Fix debugger start override timing and edge cases
+  - Fix MCP read_memory size overflow
+  - Validate savestate data on load
+  - Bump version to 3.9.27
 - **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch**
   - ci: Add the Emscripten build to Gitlab CI (#84)
   - libretro: build the emscripten core as a static archive
   - libretro: save RAM in the Genesis Plus GX layout, converting old saves (#86)
   - libretro: load, format and save Sega CD backup RAM (#87)
+  - libretro: Sega CD backup RAM options as in Genesis Plus GX (#88)
 - **PS1, interpreter only**
-  - tests: switch to clang
-  - gpu_unai: light the CLUT once for bigger lit 4/8bpp sprites
   - gpu_unai: rm unwated return
   - ci: update armhf
   - Merge branch 'master' (Nov 22 2026) into libretro
+  - pbp: use INDEX 01 when computing the last track length
+  - pbp: detect uncompressed blocks from the index table
 - **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core**
-  - tools/gpu_thread: compare emulated GPU timing to the clock every frame
   - frontio: drop the light guns' prev_vsync
   - mdec: an IDCT that sums a row with every matrix row at once
   - spu: keep the voices the silent-voice skip passed, and walk past them
+  - Fetch translations & Recreate libretro_core_options_intl.h
   - Fetch translations & Recreate libretro_core_options_intl.h
 - **Nintendo DS, software renderer**
   - ci: bundle Windows runtime dependencies
@@ -109,30 +110,31 @@ The newest changes, as their authors describe them:
   - Fetch translations & Recreate libretro_core_options_intl.h
   - Fetch translations & Recreate libretro_core_options_intl.h
   - Fetch translations & Recreate libretro_core_options_intl.h
-- **Nintendo 64, software rasteriser and interpreter**
-  - Rice, glN64, Glide64: folders named as mupen64plus names the plugins
-  - Rice: texture cache in C89
-  - Rice: a palette that changes is seen, and CRCs stay in RDRAM
-  - Rice: render textures in C89
-  - Rice: texels into the colour image in C89, nothing uploaded again
-- **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)**
-  - core: plgldr: Add support for v3 plugins (#2833)
-  - qt: Add error dialog when attempting to use video dumping without OpenGL
-  - Updated translations via Transifex
-  - Updated compatibility data
-  - Updated translations via Transifex
-- **PSP, Vulkan, IR interpreter (no JIT, no dynarec)**
-  - PPSSPP sound effect theme: Remove subtle clicks at the end of the wave files
-  - Config: Don't check that the default ini files exist
-  - Load the achievements icon cache on an IO thread
-  - Themes: Reload the list when the popup opens, sort it, don't let names replace
-  - Merge pull request #23154 from hrydgard/misc-fixes
-- **Dreamcast, interpreter only (TARGET_NO_REC), optional**
   - Fetch translations & Recreate libretro_core_options_intl.h
+- **Nintendo 64, software rasteriser and interpreter**
+  - Rice: the sprite and background draws in C
+  - Rice: the renderer in C
+  - Rice: draw the line ucodes' lines
+  - Rice: the display-list parser in C
+  - Rice: on Vulkan too
+- **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)**
+  - video_core: Add surface viewer/debugger (#2905)
+  - add default_ini for dsp lle jit (#2921)
+  - video_core: Reduce amount of Vulkan pipeline permutations (#2918)
+  - handle diagonal hat inputs with bitmask (#2900)
+  - renderer_software: Fix out-of-bounds proctex coordinate read (#2845)
+- **PSP, Vulkan, IR interpreter (no JIT, no dynarec)**
+  - Merge pull request #23224 from hrydgard/iostat-unaligned
+  - Merge pull request #23222 from hrydgard/adhoc-ptpsend-len-on-error
+  - Merge pull request #23226 from hrydgard/umd-video-perf2
+  - Reporting: Send the disc size and how it compares with GameDB
+  - Merge pull request #23229 from hrydgard/report-disc-check
+- **Dreamcast, interpreter only (TARGET_NO_REC), optional**
   - ci: mingw tentative fix
   - ui: missing tooltips for bottom row of game list
   - dx11: fix partial rendering for OIT
   - Force RTT Copy to VRAM for Pia Carrott 2 and Shinki Sekai Evolution
+  - CI macOS: install the universal dependency formulae from a local tap
 
 ## Already on the newest code
 
