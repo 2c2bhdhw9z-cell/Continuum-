@@ -1,6 +1,6 @@
 # Have any of the emulators been updated?
 
-Checked automatically, weekly. **Last checked: 07 December 2026, 20:16 UTC.**
+Checked automatically, weekly. **Last checked: 15 December 2026, 02:53 UTC.**
 
 Written by `scripts/check-core-updates.sh`. Do not edit by hand; it is overwritten.
 
@@ -21,7 +21,7 @@ core to a newer version is a deliberate edit to `scripts/build-core.sh` (or
 `scripts/fetch-buildbot-cores.sh` for a downloaded one), then a build, then a test on a
 phone. A number in the tables below is an invitation to look, not a problem.
 
-## 22 of 32 have newer code available
+## 23 of 32 have newer code available
 
 Built here. "New changes" counts every commit the author has made since our locked
 version. A big number is not automatically important — it can be one real fix among a
@@ -31,18 +31,18 @@ hundred tidy-ups.
 | --- | --- | --- | --- | --- |
 | **NES** | 26 | 2026-11-22 | — | `ac0d00a7` |
 | **NES and SNES, Mesen 2 with Continuum patches** | 11 | 2026-11-27 | no (mesen2) | `4c4e069f` |
-| **GBA + GB/GBC** | 1 | 2026-12-02 | — | `7a12d6d4` |
+| **GBA + GB/GBC** | 3 | 2026-12-08 | — | `7a12d6d4` |
 | **SNES, bsnes with a Continuum patch** | 12 | 2026-11-25 | yes | `05439f96` |
-| **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch** (skipped `426d4eb6` on 16 October 2026: only the desktop app and the file-based save code changed; the emulator Continuum builds is the same; newer code since) | 103 | 2026-12-07 | yes | `4a801d22` |
-| **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch** (skipped `2230addc` on 27 October 2026: only its makers' web-browser build changed (a new build job, and two network functions renamed for it, which Continuum never uses); the emulator Continuum builds runs the same code; newer code since) | 5 | 2026-11-25 | no (blastem) | `ab743653` |
-| **PS1, interpreter only** | 64 | 2026-12-07 | yes | `c8816799` |
-| **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core** (skipped `e57860d8` on 12 October 2026: 3-7% slower on the software renderer the app uses; newer code since) | 205 | 2026-12-07 | — | `5ec9909f` |
+| **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch** (skipped `426d4eb6` on 16 October 2026: only the desktop app and the file-based save code changed; the emulator Continuum builds is the same; newer code since) | 114 | 2026-12-14 | yes | `4a801d22` |
+| **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch** (skipped `2230addc` on 27 October 2026: only its makers' web-browser build changed (a new build job, and two network functions renamed for it, which Continuum never uses); the emulator Continuum builds runs the same code; newer code since) | 6 | 2026-12-10 | no (blastem) | `ab743653` |
+| **PS1, interpreter only** | 65 | 2026-12-14 | yes | `c8816799` |
+| **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core** (skipped `e57860d8` on 12 October 2026: 3-7% slower on the software renderer the app uses; newer code since) | 413 | 2026-12-15 | — | `5ec9909f` |
 | **Nintendo DS, software renderer** | 10 | 2026-11-15 | — | `66b5d263` |
 | **TurboGrafx-16 / PC Engine, software renderer** (skipped `4eee99c4` on 27 October 2026: only the Spanish and Swedish translations of its settings changed, and Continuum always shows them in English; the emulator Continuum builds is the same; newer code since) | 4 | 2026-11-27 | — | `3f946f27` |
-| **Nintendo 64, software rasteriser and interpreter** | 565 | 2026-12-06 | no (parallel_n64, parallel_n64_jit) | `a8280501` |
-| **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)** | 121 | 2026-12-06 | no (azahar) | `6daa07ab` |
-| **PSP, Vulkan, IR interpreter (no JIT, no dynarec)** | 2448 | 2026-12-07 | no (ppsspp) | `a838053e` |
-| **Dreamcast, interpreter only (TARGET_NO_REC), optional** | 53 | 2026-12-06 | yes | `80471d57` |
+| **Nintendo 64, software rasteriser and interpreter** | 589 | 2026-12-10 | no (parallel_n64, parallel_n64_jit) | `a8280501` |
+| **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)** | 143 | 2026-12-14 | no (azahar) | `6daa07ab` |
+| **PSP, Vulkan, IR interpreter (no JIT, no dynarec)** | 2805 | 2026-12-14 | no (ppsspp) | `a838053e` |
+| **Dreamcast, interpreter only (TARGET_NO_REC), optional** | 56 | 2026-12-12 | yes | `80471d57` |
 
 Downloaded. The buildbot's build is a different file from ours; that alone does not say
 what changed in it.
@@ -50,13 +50,14 @@ what changed in it.
 | Console | What the buildbot has | Our locked build |
 | --- | --- | --- |
 | **PC Engine CD** | newer build (`805db202`) | `aa2f4dd3` |
-| **Amiga** (skipped `49ef1cd2` on 27 October 2026: same code as ours (5.3.1, 7387937); only rebuilt by the buildbot; newer code since) | newer build (`cc4d6115`) | `6b07a207` |
-| **Commodore 64** | newer build (`6cee8f83`) | `4aa92357` |
+| **Amiga** (skipped `49ef1cd2` on 27 October 2026: same code as ours (5.3.1, 7387937); only rebuilt by the buildbot; newer code since) | newer build (`cc7d5846`) | `6b07a207` |
+| **Commodore 64** | newer build (`2fedcd10`) | `4aa92357` |
 | **DOS** | newer build (`ee17e574`) | `26d8a1c0` |
 | **DOOM** (skipped `b5bed4d7` on 28 October 2026: turns the default sound and music volume to max, so DOOM’s sound clips; newer code since) | newer build (`4f6329dd`) | `e7d16803` |
-| **Atari Jaguar** (skipped `024c4337` on 12 October 2026: about 13% slower; newer code since) | newer build (`80a10562`) | `00356c5c` |
+| **Atari Jaguar** (skipped `024c4337` on 12 October 2026: about 13% slower; newer code since) | newer build (`d1daf0f9`) | `00356c5c` |
 | **Virtual Boy** (skipped `2ee0c2c8` on 12 October 2026: about 19% slower; newer code since) | newer build (`4bb38d9c`) | `929bf667` |
-| **Saturn Beetle** | newer build (`74027b7f`) | `43b790bd` |
+| **Saturn** | newer build (`32746d18`) | `0f4c457f` |
+| **Saturn Beetle** | newer build (`76668757`) | `43b790bd` |
 
 The newest changes, as their authors describe them:
 
@@ -74,6 +75,8 @@ The newest changes, as their authors describe them:
   - bring back per-subcore directories for saves but not for configs (#14)
 - **GBA + GB/GBC**
   - libretro: add Switch 2 (libounce)
+  - fix(gba/audio): rescale the FIFO DMA source offset to 32-bit width
+  - Merge pull request #342 from hunterk/master
 - **SNES, bsnes with a Continuum patch**
   - cpu: Fix IRQ timing (snes_frame_timing_test)
   - libretro: update dynamic link in switch 2 to latest SDK
@@ -81,29 +84,29 @@ The newest changes, as their authors describe them:
   - libretro: move libounce artifact to correct location
   - Merge remote-tracking branch 'bsnes/master'
 - **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch**
-  - Share make jobserver with libretro LTO link
-  - Add libretro builds for Windows, macOS and Linux
-  - Decode legacy ZIP entry names as code page 437
-  - Complete file dialogs on the main thread
-  - Handle empty and inline file dialog cancels
+  - Keep media slot setting when loading save states
+  - Update third-party copyright and license notices
+  - Add automatic save and load state options. Fix #213
+  - Clarify the automatic save state tooltip
+  - Move MCP HTTP connection messages to debug logging
 - **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch**
-  - ci: Add the Emscripten build to Gitlab CI (#84)
   - libretro: build the emscripten core as a static archive
   - libretro: save RAM in the Genesis Plus GX layout, converting old saves (#86)
   - libretro: load, format and save Sega CD backup RAM (#87)
   - libretro: Sega CD backup RAM options as in Genesis Plus GX (#88)
+  - libretro: disc swap for the Sega CD (disk control interface, m3u playlists, the 
 - **PS1, interpreter only**
-  - libretro: save states: do not skip a memory block that sits at address 0
   - tests: cdrom: Pause resent during a SeekL until it is accepted
   - cdrom: fix seek getting stuck
   - cdrom: lessen effects of reset/init
   - Merge branch 'master' (Dec 07 2026) into libretro
+  - cheats: DuckStation 90/A7 code types, code patches reach the dynarec
 - **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core**
-  - Patch Manager: Graphics Enhancements for Ridge Racer Revolution (SLUS-00214)
-  - Patch Manager: a picture is drawn in an overlay, not in VRAM
-  - Patch Manager: the dynarec stops at a hook where it does without it
-  - Patch Manager: the dynarec does not stop for a device access at the scan's line 
-  - Patch Manager: the dynarec takes an interrupt where the console's GPU event is p
+  - Burning Road: Fast I/O begins a load without the loading screen's fade
+  - Patch Manager: Ridge Racer's Fast I/O gets patch memory of its own
+  - Patch Manager: Ridge Racer Revolution reads its files from the disc image
+  - Patch Manager: the unit lane checks Final Fantasy VII's other two discs
+  - Burning Road: FPS Unlock through button presses, in replays, and the snow
 - **Nintendo DS, software renderer**
   - ci: bundle Windows runtime dependencies
   - ci: install the Qt 5 deployment tools
@@ -116,29 +119,29 @@ The newest changes, as their authors describe them:
   - Fetch translations & Recreate libretro_core_options_intl.h
   - Fetch translations & Recreate libretro_core_options_intl.h
 - **Nintendo 64, software rasteriser and interpreter**
-  - Killer Instinct Gold's FPS Unlock: the sound steps 60 times a second
-  - Patch Manager: parts, and Killer Instinct Gold's Code Optimizations
-  - Killer Instinct Gold's FPS Unlock: nothing is shown later than the game shows it
-  - Killer Instinct Gold's FPS Unlock: a fight begun between two vertical blanks is 
-  - Killer Instinct Gold's FPS Unlock: the menus run at the game's rate; savestates 
+  - Super Mario 64: Code Optimizations runs two more matrix routines faster
+  - Super Mario 64: Code Optimizations runs four more drawing routines faster
+  - parallel-RDP binning: sign-extend the start X in the 64-bit edge interpolation
+  - parallel-RDP: rebuild the binning fallbacks with the bank's tool, test edges fro
+  - parallel-RDP queue: store each primitive's attributes and derived setup once
 - **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)**
-  - fix mutex on emu_window_gl.cpp (#2939)
-  - core: am: Fix some CIA related issues (#2941)
-  - renderer_vulkan: Pass NULL_SAMPLER_ID when binding disabled texture units (#2933
-  - renderer_vulkan: Unpack depth-stencil uploads in cached RAM instead of staging m
-  - core: ipc: Replace asserts with proper erros and other fixes (#2961)
+  - pica: Normalize global shadow disablement (#2995)
+  - core: Stream-decompress save states during loading (#3007)
+  - Cancel in-progress jobs for PRs and master push
+  - video_core: Implement half-precision fragment shader arithmetic (#2890)
+  - Updated translations via Transifex
 - **PSP, Vulkan, IR interpreter (no JIT, no dynarec)**
-  - Update tr_TR.ini
-  - Update tr_TR.ini
-  - Merge pull request #23283 from NoobSolid26/patch-1
-  - Improvements to Turkish translation (#23284)
-  - Switch 2: include kaihen.h before CommonTypes.h (#23287)
+  - Merge pull request #23464 from hrydgard/gl-copy-tex-sub-image
+  - Merge pull request #23462 from hrydgard/frametests-ios15
+  - Merge pull request #23466 from hrydgard/ufc-line-uv
+  - CI: Fetch tags in the Switch jobs so git-version.cpp gets the version
+  - Merge pull request #23467 from hrydgard/switch-git-version
 - **Dreamcast, interpreter only (TARGET_NO_REC), optional**
-  - ci: fix macOS
-  - Add www.flyca.st link in README.md
-  - Another website link
   - Fetch translations & Recreate libretro_core_options_intl.h
   - libretro: Nintendo Switch 2 (libounce) build
+  - dx11 oit: don't call super::resize() when rendering to texture
+  - libretro: pace threaded rendering by vblank with Vblank Pacing
+  - Fetch translations & Recreate libretro_core_options_intl.h
 
 ## Already on the newest code
 
@@ -153,5 +156,4 @@ The newest changes, as their authors describe them:
 | Atari 7800 | downloaded | `69ff2105` |
 | Atari 5200 | downloaded | `3c166167` |
 | Pokemon Mini | downloaded | `ea44fd3e` |
-| Saturn | downloaded | `0f4c457f` |
 
