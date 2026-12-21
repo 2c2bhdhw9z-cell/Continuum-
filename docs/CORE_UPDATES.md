@@ -1,6 +1,6 @@
 # Have any of the emulators been updated?
 
-Checked automatically, weekly. **Last checked: 15 December 2026, 02:53 UTC.**
+Checked automatically, weekly. **Last checked: 21 December 2026, 16:20 UTC.**
 
 Written by `scripts/check-core-updates.sh`. Do not edit by hand; it is overwritten.
 
@@ -30,19 +30,19 @@ hundred tidy-ups.
 | Console | New changes since ours | Newest change | Our patches still fit | Our locked version |
 | --- | --- | --- | --- | --- |
 | **NES** | 26 | 2026-11-22 | — | `ac0d00a7` |
-| **NES and SNES, Mesen 2 with Continuum patches** | 11 | 2026-11-27 | no (mesen2) | `4c4e069f` |
+| **NES and SNES, Mesen 2 with Continuum patches** | 22 | 2026-12-20 | no (mesen2) | `4c4e069f` |
 | **GBA + GB/GBC** | 3 | 2026-12-08 | — | `7a12d6d4` |
 | **SNES, bsnes with a Continuum patch** | 12 | 2026-11-25 | yes | `05439f96` |
-| **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch** (skipped `426d4eb6` on 16 October 2026: only the desktop app and the file-based save code changed; the emulator Continuum builds is the same; newer code since) | 114 | 2026-12-14 | yes | `4a801d22` |
+| **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch** (skipped `426d4eb6` on 16 October 2026: only the desktop app and the file-based save code changed; the emulator Continuum builds is the same; newer code since) | 132 | 2026-12-20 | yes | `4a801d22` |
 | **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch** (skipped `2230addc` on 27 October 2026: only its makers' web-browser build changed (a new build job, and two network functions renamed for it, which Continuum never uses); the emulator Continuum builds runs the same code; newer code since) | 6 | 2026-12-10 | no (blastem) | `ab743653` |
 | **PS1, interpreter only** | 65 | 2026-12-14 | yes | `c8816799` |
-| **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core** (skipped `e57860d8` on 12 October 2026: 3-7% slower on the software renderer the app uses; newer code since) | 413 | 2026-12-15 | — | `5ec9909f` |
+| **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core** (skipped `e57860d8` on 12 October 2026: 3-7% slower on the software renderer the app uses; newer code since) | 529 | 2026-12-20 | — | `5ec9909f` |
 | **Nintendo DS, software renderer** | 10 | 2026-11-15 | — | `66b5d263` |
 | **TurboGrafx-16 / PC Engine, software renderer** (skipped `4eee99c4` on 27 October 2026: only the Spanish and Swedish translations of its settings changed, and Continuum always shows them in English; the emulator Continuum builds is the same; newer code since) | 4 | 2026-11-27 | — | `3f946f27` |
 | **Nintendo 64, software rasteriser and interpreter** | 589 | 2026-12-10 | no (parallel_n64, parallel_n64_jit) | `a8280501` |
-| **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)** | 143 | 2026-12-14 | no (azahar) | `6daa07ab` |
-| **PSP, Vulkan, IR interpreter (no JIT, no dynarec)** | 2805 | 2026-12-14 | no (ppsspp) | `a838053e` |
-| **Dreamcast, interpreter only (TARGET_NO_REC), optional** | 56 | 2026-12-12 | yes | `80471d57` |
+| **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)** | 161 | 2026-12-21 | no (azahar) | `6daa07ab` |
+| **PSP, Vulkan, IR interpreter (no JIT, no dynarec)** | 3044 | 2026-12-21 | no (ppsspp) | `a838053e` |
+| **Dreamcast, interpreter only (TARGET_NO_REC), optional** | 58 | 2026-12-19 | yes | `80471d57` |
 
 Downloaded. The buildbot's build is a different file from ours; that alone does not say
 what changed in it.
@@ -50,14 +50,14 @@ what changed in it.
 | Console | What the buildbot has | Our locked build |
 | --- | --- | --- |
 | **PC Engine CD** | newer build (`805db202`) | `aa2f4dd3` |
-| **Amiga** (skipped `49ef1cd2` on 27 October 2026: same code as ours (5.3.1, 7387937); only rebuilt by the buildbot; newer code since) | newer build (`cc7d5846`) | `6b07a207` |
-| **Commodore 64** | newer build (`2fedcd10`) | `4aa92357` |
+| **Amiga** (skipped `49ef1cd2` on 27 October 2026: same code as ours (5.3.1, 7387937); only rebuilt by the buildbot; newer code since) | newer build (`515bcb3f`) | `6b07a207` |
+| **Commodore 64** | newer build (`81de8fa6`) | `4aa92357` |
 | **DOS** | newer build (`ee17e574`) | `26d8a1c0` |
 | **DOOM** (skipped `b5bed4d7` on 28 October 2026: turns the default sound and music volume to max, so DOOM’s sound clips; newer code since) | newer build (`4f6329dd`) | `e7d16803` |
-| **Atari Jaguar** (skipped `024c4337` on 12 October 2026: about 13% slower; newer code since) | newer build (`d1daf0f9`) | `00356c5c` |
+| **Atari Jaguar** (skipped `024c4337` on 12 October 2026: about 13% slower; newer code since) | newer build (`e338080d`) | `00356c5c` |
 | **Virtual Boy** (skipped `2ee0c2c8` on 12 October 2026: about 19% slower; newer code since) | newer build (`4bb38d9c`) | `929bf667` |
 | **Saturn** | newer build (`32746d18`) | `0f4c457f` |
-| **Saturn Beetle** | newer build (`76668757`) | `43b790bd` |
+| **Saturn Beetle** | newer build (`0b7b6c4d`) | `43b790bd` |
 
 The newest changes, as their authors describe them:
 
@@ -68,11 +68,11 @@ The newest changes, as their authors describe them:
   - x6502: a cycle only advances timestamp
   - ntsc: include the intrinsics header before restrict is defined
 - **NES and SNES, Mesen 2 with Continuum patches**
-  - add RAW palette
-  - raw palette fixes, add cropping options
-  - fix CPU-gobbling filter behavior
-  - libretro: add switch 2 (libounce) build (#15)
-  - bring back per-subcore directories for saves but not for configs (#14)
+  - libretro: don't override SNES high-res blend mode on load
+  - libretro: report NES system RAM size
+  - libretro: crop 8 lines top and bottom on NES by default
+  - libretro: default the sample rate to the frontend's output rate
+  - Merge pull request #16 from paperweightorder/libretro-overscan-aspect-cheats
 - **GBA + GB/GBC**
   - libretro: add Switch 2 (libounce)
   - fix(gba/audio): rescale the FIFO DMA source offset to 32-bit width
@@ -84,11 +84,11 @@ The newest changes, as their authors describe them:
   - libretro: move libounce artifact to correct location
   - Merge remote-tracking branch 'bsnes/master'
 - **Master System, Game Gear and SG-1000, Gearsystem with a Continuum patch**
-  - Keep media slot setting when loading save states
-  - Update third-party copyright and license notices
-  - Add automatic save and load state options. Fix #213
-  - Clarify the automatic save state tooltip
-  - Move MCP HTTP connection messages to debug logging
+  - Bump version to 3.9.28
+  - Isolate build objects and track header and flag changes
+  - Show effective addresses in the disassembler
+  - Improve symbol navigation in the debugger
+  - Open debugger entry dialogs near the pointer
 - **Mega Drive, Sega CD and 32X, BlastEm with a Continuum patch**
   - libretro: build the emscripten core as a static archive
   - libretro: save RAM in the Genesis Plus GX layout, converting old saves (#86)
@@ -102,11 +102,11 @@ The newest changes, as their authors describe them:
   - Merge branch 'master' (Dec 07 2026) into libretro
   - cheats: DuckStation 90/A7 code types, code patches reach the dynarec
 - **PlayStation, Beetle PSX HW (Vulkan) — step 4 proof core**
-  - Burning Road: Fast I/O begins a load without the loading screen's fade
-  - Patch Manager: Ridge Racer's Fast I/O gets patch memory of its own
-  - Patch Manager: Ridge Racer Revolution reads its files from the disc image
-  - Patch Manager: the unit lane checks Final Fantasy VII's other two discs
-  - Burning Road: FPS Unlock through button presses, in replays, and the snow
+  - Ridge Racer: FPS Unlock: what rolls by the race's time turns every field
+  - FF7 Fort Condor: FPS Unlock makes its pictures, a field sooner
+  - Ridge Racer: README: the widescreen culling read in the code
+  - FF7 battle: FPS Unlock's 3D three fields sooner, the target hand in every pictur
+  - FF7 battle: FPS Unlock's pictures a present sooner again after a late frame
 - **Nintendo DS, software renderer**
   - ci: bundle Windows runtime dependencies
   - ci: install the Qt 5 deployment tools
@@ -125,22 +125,22 @@ The newest changes, as their authors describe them:
   - parallel-RDP: rebuild the binning fallbacks with the bank's tool, test edges fro
   - parallel-RDP queue: store each primitive's attributes and derived setup once
 - **Nintendo 3DS, Vulkan, interpreter CPU (no JIT)**
-  - pica: Normalize global shadow disablement (#2995)
-  - core: Stream-decompress save states during loading (#3007)
-  - Cancel in-progress jobs for PRs and master push
-  - video_core: Implement half-precision fragment shader arithmetic (#2890)
-  - Updated translations via Transifex
+  - libretro: support the new video views API (#2718)
+  - android: allow user to select and copy game info (#2800)
+  - renderer_software: Fix a depth buffer edge case and a threading issue (#2802)
+  - video_core: Implement multi-sampled texture uploads (#2824)
+  - android: Cache the resolved user directory (#2839)
 - **PSP, Vulkan, IR interpreter (no JIT, no dynarec)**
-  - Merge pull request #23464 from hrydgard/gl-copy-tex-sub-image
-  - Merge pull request #23462 from hrydgard/frametests-ios15
-  - Merge pull request #23466 from hrydgard/ufc-line-uv
-  - CI: Fetch tags in the Switch jobs so git-version.cpp gets the version
-  - Merge pull request #23467 from hrydgard/switch-git-version
+  - GPU: Use one version number for the GL, Vulkan and Metal shader caches
+  - Reporting: Send the ad hoc state with crash reports
+  - Merge pull request #23580 from hrydgard/unify-shader-cache-version
+  - Merge pull request #23581 from hrydgard/crash-report-adhoc-state
+  - Merge pull request #23579 from hrydgard/coretiming-overdue-report
 - **Dreamcast, interpreter only (TARGET_NO_REC), optional**
-  - Fetch translations & Recreate libretro_core_options_intl.h
-  - libretro: Nintendo Switch 2 (libounce) build
   - dx11 oit: don't call super::resize() when rendering to texture
   - libretro: pace threaded rendering by vblank with Vblank Pacing
+  - Fetch translations & Recreate libretro_core_options_intl.h
+  - android: get rid of delayed stopping in !threaded mode
   - Fetch translations & Recreate libretro_core_options_intl.h
 
 ## Already on the newest code
