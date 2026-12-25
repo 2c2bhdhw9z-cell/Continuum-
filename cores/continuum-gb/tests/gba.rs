@@ -879,3 +879,134 @@ const HW_TEST_PASSING: &[&str] = &[
     "irq/irq-delay/irq-delay.gba",
     "timer/start-stop/start-stop.gba",
 ];
+
+
+/// The BIOS's own arithmetic (SWI 6 to 10), which games use in place of their own: the signs a
+/// division leaves behind, the value a division by zero answers with, the whole part of a square
+/// root, and the approximation ArcTan and ArcTan2 are written against. A real console was measured
+/// for the polynomial, and these are what it gives; nothing here may drift.
+#[test]
+fn bios_math_edge_cases() {
+    let mut gba = Gba::new(vec![0u8; 0x8000]);
+    let mut call = |n: u32, r0: u32, r1: u32| -> (u32, u32, u32) {
+        gba.cpu.r[0] = r0;
+        gba.cpu.r[1] = r1;
+        gba.cpu.pc = 0x0800_0100;
+        continuum_gb::gba::bios::swi(&mut gba.cpu, &mut gba.bus, n);
+        (gba.cpu.r[0], gba.cpu.r[1], gba.cpu.r[3])
+    };
+    // A division is truncated toward zero, so the remainder takes the dividend's sign, and r3 is
+    // the size of the quotient without its sign.
+    assert_eq!(call(6, 100, 7), (14, 2, 14));
+    assert_eq!(call(6, (-100i32) as u32, 7), ((-14i32) as u32, (-2i32) as u32, 14));
+    assert_eq!(call(6, 100, (-7i32) as u32), ((-14i32) as u32, 2, 14));
+    assert_eq!(call(6, (-100i32) as u32, (-7i32) as u32), (14, (-2i32) as u32, 14));
+    // INT_MIN / -1 has no answer in 32 bits: the console leaves INT_MIN and no remainder.
+    assert_eq!(call(6, 0x8000_0000, 0xFFFF_FFFF), (0x8000_0000, 0, 0x8000_0000));
+    // Dividing by zero divides nothing: the dividend's sign alone, the dividend as the remainder,
+    // and 1. A zero dividend counts as positive, as mGBA answers it too.
+    assert_eq!(call(6, 100, 0), (1, 100, 1));
+    assert_eq!(call(6, (-100i32) as u32, 0), (0xFFFF_FFFF, (-100i32) as u32, 1));
+    // DivArm is the same division with the two registers the other way round.
+    assert_eq!(call(7, 7, 100), (14, 2, 14));
+    // Sqrt is the whole part of the square root of the word, read without a sign.
+    for (x, want) in [(0u32, 0u32), (1, 1), (2, 1), (3, 1), (4, 2), (0xFFFF, 0xFF), (0xFFFF_FFFF, 0xFFFF)] {
+        let (v, _, _) = call(8, x, 0);
+        assert_eq!(v, want, "sqrt({x:#X})");
+    }
+    // A value just under a square never rounds up to it.
+    for k in [1u32, 2, 3, 255, 256, 4096, 65535] {
+        let (v, _, _) = call(8, k * k - 1, 0);
+        assert_eq!(v, k - 1, "sqrt({} - 1)", k * k);
+    }
+    // ArcTan of a tangent of 1 is an eighth of a turn (0x2000 of 0x10000), and its working is
+    // left in r1 and r3 for anything that reads them back. The registers are words, so the
+    // polynomial's own term is compared as the word it is, sign and all.
+    let (v, a, b) = call(9, 1 << 14, 0);
+    assert_eq!(v, 0x2000, "arctan(1)");
+    assert_eq!(a, (-0x4000i32) as u32, "the polynomial's own term");
+    assert!(b > 0x2000, "and a coefficient it ended on");
+    // On an axis ArcTan2 is exact: 0 along +x, a quarter turn along +y, and a half or three
+    // quarters the other way.
+    assert_eq!(call(10, 100, 0).0 & 0xFFFF, 0);
+    assert_eq!(call(10, 0, 100).0, 0x4000);
+    assert_eq!(call(10, (-100i32) as u32, 0).0, 0x8000);
+    assert_eq!(call(10, 0, (-100i32) as u32).0, 0xC000);
+    // A pair on a diagonal sits on an eighth of a turn, and each quadrant adds its own quarters.
+    for ((x, y), want) in [
+        ((100i32, 100i32), 0x2000i32), ((-100, 100), 0x6000),
+        ((-100, -100), 0xA000), ((100, -100), 0xE000),
+    ] {
+        let (v, _, r3) = call(10, x as u32, y as u32);
+        let v = v as i32;
+        assert!((v - want).abs() <= 0x20, "arctan2({x}, {y}) = {v:#X}, want {want:#X}");
+        assert_eq!(r3, 0x170);
+    }
+}
+
+/// The halfwords the mGBA suite writes $FFFF to and reads back (its `io-read.c` table): the
+/// Advance's registers answer with the switches they have, the halves with no register behind
+/// them read zero, and the write-only ones read the shared lines. Nothing here may drift.
+#[test]
+fn io_read_masks_are_the_consoles() {
+    /// Writes `v` to a register and reads it back, as the suite's `_runTest` does.
+    fn read_back(gba: &mut Gba, a: u32, v: u16) -> u32 {
+        gba.bus.write16(0x0400_0000 + a, v);
+        gba.bus.read16(0x0400_0000 + a) & 0xFFFF
+    }
+    let mut gba = Gba::new(vec![0u8; 0x8000]);
+    // Sound: a register answers with the bits the Advance's chip really has. The select and
+    // the envelope registers are whole; the frequency ones only the top of them; the trigger
+    // and the length registers nothing below it. (SOUNDCNT_L reads zero while the sound
+    // circuit is off, so it is switched on first.)
+    gba.bus.write16(0x0400_0084, 0x0080);
+    for (a, want) in [
+        (0x60u32, 0x007Fu32),
+        (0x62, 0xFFC0),
+        (0x64, 0x4000),
+        (0x68, 0xFFC0),
+        (0x6C, 0x4000),
+        (0x70, 0x00E0),
+        (0x72, 0xE000),
+        (0x74, 0x4000),
+        (0x78, 0xFF00),
+        (0x7C, 0x40FF),
+        (0x80, 0xFF77),
+        (0x82, 0x770F),
+        (0x90, 0xFFFF),
+        (0x9E, 0xFFFF),
+    ] {
+        assert_eq!(read_back(&mut gba, a, 0xFFFF), want, "sound register {a:#04X}");
+    }
+    // SOUNDCNT_X is the master switch in bit 7 and the running channels in the four bits below
+    // it; the three between them read zero (the Game Boy's own chip raises them), which is how
+    // a game tells the two apart.
+    let status = read_back(&mut gba, 0x84, 0xFFFF);
+    assert_eq!(status & 0xFF80, 0x0080, "SOUNDCNT_X {status:#06X}");
+    assert_eq!(status & 0x0070, 0, "the three bits between read zero");
+    let status = read_back(&mut gba, 0x84, 0);
+    assert_eq!(status, 0, "SOUNDCNT_X with the switch off");
+    gba.bus.write16(0x0400_0084, 0x0080);
+    // The halves between the sound registers have nothing behind them.
+    for a in [0x66u32, 0x6A, 0x6E, 0x76, 0x7A, 0x7E, 0x86, 0x8A] {
+        assert_eq!(read_back(&mut gba, a, 0xFFFF), 0, "unused half {a:#04X}");
+    }
+    // A channel's count is written, not read back, and its switch leaves out the Game Pak's
+    // DRQ bit on the first three channels (the fourth has it). The count is written alone, so
+    // no channel starts.
+    for a in [0xB8u32, 0xC4, 0xD0, 0xDC] {
+        assert_eq!(read_back(&mut gba, a, 0xFFFF), 0, "count {a:#04X}");
+    }
+    for a in [0xBAu32, 0xC6, 0xD2] {
+        assert_eq!(read_back(&mut gba, a, 0x77FF), 0x77E0, "switch {a:#04X}");
+    }
+    assert_eq!(read_back(&mut gba, 0xDE, 0x77FF), 0x77E0, "the fourth channel's switch");
+    // The two halves in the gap after SOUNDBIAS answer as a write-only register below them
+    // does: with the shared lines, not with zero.
+    let lines = read_back(&mut gba, 0x10, 0xFFFF);
+    for a in [0x8Cu32, 0x8E] {
+        assert_eq!(read_back(&mut gba, a, 0xFFFF), lines, "the lines at {a:#04X}");
+    }
+    // Above the mirrors the region is unmapped and the shared lines answer there too.
+    assert_eq!(gba.bus.read16(0x0400_100C) & 0xFFFF, lines, "above the mirrors");
+}

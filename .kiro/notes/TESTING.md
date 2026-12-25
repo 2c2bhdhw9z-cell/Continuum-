@@ -1,12 +1,27 @@
 # What to test, and what to tell me
 
-Last updated 14 November 2026, 8:00 PM Eastern. The newest install is build 246; the next one
-is the cBoy-timing build (79 of Alyosha's 133 Advance timing tests inside it, and every link-port, halt and Game Boy test still passing). Its checks are "Next install (after 246, cBoy's Advance timing)"
-below; every older section is history. Do not ask the 192 passes again.
+Last updated 25 December 2026. The newest install is build 258; the next one has the big cBoy
+update, and its steps are the first section below. (Written 14 November, history: the build after 246
+was the cBoy-timing build, 79 of Alyosha's 133 Advance timing tests inside it, and every link-port, halt and Game Boy test still passing.)
+Every older section is history. Do not ask the 192 passes again.
 No discs, no swapping discs, no second phone, no online, until they say otherwise. The TV check
 is still open.
 
-## Next install (after 246, cBoy's Advance timing)
+## Next install (after 258): the big cBoy update
+
+Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and Game Boy Advance.
+
+1. Open Super Mario Advance 2 (or another Advance game that said its save was corrupt). Save in the
+   game, close it, open it again. The save is there.
+2. Open an Advance Pokémon game and play a few minutes. It runs at full speed and the music doesn't
+   crackle.
+3. Open a Game Boy and a Game Boy Color game. The picture and sound are right and it runs smoothly.
+   The dot-by-dot "Exact" drawing is now the default.
+4. If one is slow or looks wrong: in the game, ⋯, Core settings, Picture drawing, Standard. Note
+   whether that fixes it.
+5. Save a state, play on, load it. The game goes back to where you saved.
+
+## Earlier: after 246, cBoy's Advance timing (in builds 247 to 258)
 
 cBoy is the app's own Game Boy / Game Boy Color / Game Boy Advance emulator. Nothing here is a
 new button to find: it is about Advance games playing the way they do on the real machine, so

@@ -327,12 +327,10 @@ launch with an empty library.
 
 ## Next up
 
-**Phone's cBoy, found on the TV (22 November 2026): EEPROM saves are never read back.** At
-$0D000000 `peek16` (cores/continuum-gb/src/gba/bus.rs) answers 1 and `Save::eeprom_read` is never
-called, so every Advance game with an EEPROM save reads back only $FF. Super Mario Advance 2
-says "Your saved data is corrupt." on the TV; the same will happen on the phone. Fixed in the
-TV's own copy only (tv/cores/cboy, commit 85825a9). The owner: "Just the tv. Just note it." So
-the phone's cBoy is not changed until he says so.
+**25 December 2026.** The 27 November cBoy update and the `cboy-pass-a` work are on master:
+**Built, untested** once the build is out. HANDOFF.md "START HERE" has what changed; the phone steps
+are at the top of TESTING.md. It fixes the EEPROM saves found on the TV on 22 November (Super Mario
+Advance 2 said "Your saved data is corrupt."): build 258 and older still have that bug on cBoy.
 
 **29 October 2026, 5:10 AM Eastern, read this first.** **Build 246** (`82f6631`) is the newest
 install: https://github.com/2c2bhdhw9z-cell/Continuum-/releases/download/build-246-82f6631/Continuum-246.ipa

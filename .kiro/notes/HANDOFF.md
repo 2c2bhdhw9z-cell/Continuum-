@@ -5,7 +5,23 @@ Paste this to start a new chat:
 > Continue Continuum (repo 2c2bhdhw9z-cell/Continuum-). Read `.kiro/steering/owner-rules.md`,
 > then `.kiro/notes/HANDOFF.md`, then carry on.
 
-## START HERE (14 November 2026, 8 PM Eastern): cBoy's Advance timing, first batch in
+## START HERE (25 December 2026, afternoon Eastern): the 27 November cBoy update, and the build it missed
+
+- The big cBoy update of 27 November (`0c34280`) never reached an install: build 259 stopped in the
+  Linux checks. `screenshot_suites_report` counted test pictures that `fetch-test-roms.sh` never
+  downloads as failures. No emulation was wrong. Build 258 (15 November) is the newest until the
+  build after this merge.
+- The 24 commits of `cboy-pass-a` are merged to master. They fix that check and add: the BIOS's own
+  square root, division by zero, ArcTan and ArcTan2 (mGBA suite BIOS maths 615 of 615), register
+  reads (I/O reads 130 of 130), channel 0 DMA reads of the cartridge, and a layer switched on right
+  after HBlank. All of cBoy's tests pass on the merged code.
+- `0c34280` also made **Exact the default picture drawing** (`cboy_renderer`). The owner tried Exact
+  on his phone on 18 October ("Works."). Speed on a phone with it as the default is not known.
+- Not merged: `work/non-switch-cores-20261031` (GameCube memory cards, four controllers and rumble,
+  more Donkey Kong sets, and cBoy timing work older than master's).
+- The owner said on 25 December that Claude works on this repository too, straight on master.
+
+## Earlier (14 November 2026, 8 PM Eastern): cBoy's Advance timing, first batch in
 
 The owner: "Finish Cboy and i want the new ipa." cBoy passes **79 of Alyosha's 133** Advance
 timing tests (it was 65; mGBA, the Advance emulator cBoy stands in for, passes 39 of the same

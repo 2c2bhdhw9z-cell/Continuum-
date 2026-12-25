@@ -363,6 +363,10 @@ pub struct Bus {
     fifo_due: [u64; 2],
     #[serde(skip)]
     in_dma: bool,
+    /// The value the last unit of a transfer carried: the data lines keep it, and channel 0,
+    /// whose bus stops short of the cartridge, reads it back instead. Not saved.
+    #[serde(skip)]
+    dma_bus: u32,
     /// Channels that came due while a DMA was running and are waiting their turn in it.
     #[serde(skip)]
     dma_wait: u8,
@@ -511,6 +515,7 @@ impl Bus {
             line_abs: 0,
             fifo_due: [0; 2],
             in_dma: false,
+            dma_bus: 0,
             dma_wait: 0,
             dma_locked: false,
             dma_deferred: 0,
@@ -1184,8 +1189,11 @@ impl Bus {
                 } else if a & 0xFFFC == 0x800 {
                     // Internal memory control, mirrored every 64 KiB.
                     (self.tm.memcnt >> ((a & 2) * 8)) & 0xFFFF
-                } else {
+                } else if a < 0x1000 {
                     0
+                } else {
+                    // Above the mirrors the region is unmapped, and the shared lines answer.
+                    self.open_bus & 0xFFFF
                 }
             }
             0x05 => r(&self.pal, (addr & 0x3FF) as usize),
@@ -1328,7 +1336,32 @@ impl Bus {
         })
     }
 
+    /// The switches a sound register of the Advance really has: the bits it lacks read zero,
+    /// whatever was written to them. (The Game Boy's chip raises the bits it lacks instead, so
+    /// the raw read is not what the console answers here.)
+    fn sound_mask(a: usize) -> u16 {
+        match a {
+            0x60 => 0x007F,
+            0x62 | 0x68 => 0xFFC0,
+            0x64 | 0x6C | 0x74 => 0x4000,
+            0x70 => 0x00E0,
+            0x72 => 0xE000,
+            0x78 => 0xFF00,
+            0x7C => 0x40FF,
+            _ => 0xFFFF,
+        }
+    }
+
     fn io_read8(&self, a: usize) -> u8 {
+        // The halves the Advance has no sound register behind read zero, byte by byte as well
+        // as by the halfword.
+        if matches!(a, 0x66 | 0x6A | 0x6E | 0x76 | 0x7A | 0x7E | 0x86 | 0x8A) {
+            return 0;
+        }
+        if a == 0x84 {
+            // A byte of SOUNDCNT_X answers as the halfword does.
+            return self.io_read16(0x84) as u8;
+        }
         if let Some(r) = Self::psg_reg(a) {
             return self.apu.read(r);
         }
@@ -1354,6 +1387,14 @@ impl Bus {
                 v
             }
             0x06 => self.line as u16,
+            // Bits the console does not implement read back as zero, whatever was written: BG0
+            // and BG1 have no affine wrap bit (13), a window register only holds six bits a
+            // byte (its top two read zero), BLDCNT's top two bits and BLDALPHA's bits 5-7 and
+            // 13-15 likewise. The mGBA suite writes FFFF to each and reads the mask back.
+            0x08 | 0x0A => self.io16(a) & 0xDFFF,
+            0x48 | 0x4A => self.io16(a) & 0x3F3F,
+            0x50 => self.io16(a) & 0x3FFF,
+            0x52 => self.io16(a) & 0x1F1F,
             0x100 | 0x104 | 0x108 | 0x10C => self.timer_count((a - 0x100) / 4, self.cycles),
             0x102 | 0x106 | 0x10A | 0x10E => self.timers[(a - 0x100) / 4].ctrl,
             0x128 => self.siocnt_read(),
@@ -1369,14 +1410,40 @@ impl Bus {
                 }
             }
             0x82 => self.io16(0x82) & 0x770F,
-            0x84 => (self.io16(0x84) & 0x008F) | 0x0070,
-            0x60..=0x9F => u16::from(self.io_read8(a)) | u16::from(self.io_read8(a + 1)) << 8,
-            // A channel's control halfword reads back what was written (the count and the
-            // switch are readable; the address registers around it are not).
-            0xB8 | 0xC4 | 0xD0 | 0xDC | 0xBA | 0xC6 | 0xD2 | 0xDE => self.io16(a),
-            // Write-only registers read as 0.
+            // SOUNDCNT_X: bit 7 is the master switch and the four bits below it say which
+            // channels the chip is running. The three bits between them read zero on the
+            // Advance, where the Game Boy's own chip raises them — the suite writes FFFF here
+            // and reads 0080 back once the channel registers it restored have stopped their
+            // channels. The write below already reaches the chip (the sound area's arm does it),
+            // so this is only the answer the register gives.
+            0x84 => u16::from(self.io[0x84] & 0x80) | u16::from(self.apu.read(0xFF26) & 0x0F),
+            // The sound registers are the Game Boy's chip's, but the halves around them are the
+            // Advance's own: a register answers with the switches it really has (the bits it
+            // lacks read zero, where the Game Boy's chip raises them), a halfword with no
+            // register behind it reads zero, and the two in the gap after SOUNDBIAS read the
+            // shared lines. The mGBA suite writes FFFF to each and reads the mask back.
+            0x60 | 0x62 | 0x64 | 0x68 | 0x6C | 0x70 | 0x72 | 0x74 | 0x78 | 0x7C => {
+                self.io16(a) & Self::sound_mask(a)
+            }
+            0x66 | 0x6A | 0x6E | 0x76 | 0x7A | 0x7E | 0x86 | 0x8A => 0,
+            0x8C | 0x8E => (self.open_bus & 0xFFFF) as u16,
+            0x90 | 0x92 | 0x94 | 0x96 | 0x98 | 0x9A | 0x9C | 0x9E => self.io16(a),
+            // A channel's count is written, not read back (the count and the switch are two
+            // halfwords, and only the switch's answers), and the switch leaves out the bits the
+            // Advance's channel does not have: the Game Pak's DRQ bit sits on the fourth
+            // channel, whose first three do not have it.
+            0xB8 | 0xC4 | 0xD0 | 0xDC => 0,
+            0xBA | 0xC6 | 0xD2 => self.io16(a) & 0xF7E0,
+            0xDE => self.io16(a) & 0xFFE0,
+            // A halfword the Advance has no register behind reads zero where the lines are
+            // driven; the ones a game may write but never read (the video and sound FIFO
+            // registers, the address registers, and the whole gap above them) read the shared
+            // lines instead.
+            0x136 | 0x142 | 0x15A | 0x206 | 0x20A | 0x302 => 0,
             0x10..=0x1F | 0x20..=0x3F | 0x40..=0x47 | 0x4C..=0x4F | 0x54..=0x5F
-            | 0xA0..=0xB7 | 0xBC..=0xC3 | 0xC8..=0xCF | 0xD4..=0xDB => 0,
+            | 0xA0..=0xB7 | 0xBC..=0xC3 | 0xC8..=0xCF | 0xD4..=0xDB | 0xE0..=0xFF => {
+                (self.open_bus & 0xFFFF) as u16
+            }
             _ => self.io16(a),
         }
     }
@@ -1427,8 +1494,20 @@ impl Bus {
                         if changed & bit != 0 {
                             let on = v & bit != 0;
                             let delay = if on { 3 } else { 1 };
+                            // The enable is latched once a line, at the first dot of HDraw, so a
+                            // write in the first dots of a line belongs to the latch that has just
+                            // been taken and is dated from the line before. A game that waits on
+                            // the HBlank flag lands exactly there (`while (DISPCNT & HBL);` and then
+                            // the write), and dating it from the line it arrives in puts its
+                            // enable one line late: the mGBA suite's "Layer toggle 2" differs on
+                            // precisely those lines (VCOUNT 0x40 + 3, 0x49 + 3, ... and no others).
+                            let from = if self.line_cycle < 4 {
+                                self.line_abs.saturating_sub(1)
+                            } else {
+                                self.line_abs
+                            };
                             self.bg_queue.retain(|&(_, qb, _)| qb != b);
-                            self.bg_queue.push((self.line_abs + delay, b, on));
+                            self.bg_queue.push((from + delay, b, on));
                         }
                     }
                 }
@@ -1590,7 +1669,11 @@ impl Bus {
         let src = u32::from(self.io16(base)) | u32::from(self.io16(base + 2)) << 16;
         let dst = u32::from(self.io16(base + 4)) | u32::from(self.io16(base + 6)) << 16;
         let d = &mut self.dma[ch];
-        d.src = src & if ch == 0 { 0x07FF_FFFF } else { 0x0FFF_FFFF };
+        // The address a transfer starts at is kept whole, the cartridge's bits included:
+        // channel 0 cannot reach the cartridge, but that is its bus falling short (see the
+        // read in `dma_channel`), not the address being rewritten — masked there, the suite's
+        // cartridge loads read the BIOS area instead.
+        d.src = src & 0x0FFF_FFFF;
         d.dst = dst & if ch == 3 { 0x0FFF_FFFF } else { 0x07FF_FFFF };
         d.active = true;
         self.dma_reload_count(ch);
@@ -1704,9 +1787,17 @@ impl Bus {
         };
         while left > 0 {
             let seq = first_seq || left < if fifo { 4 } else { self.dma[ch].count };
+            let cart_read = ch == 0 && (0x08..=0x0F).contains(&(s >> 24));
             let v = if word {
                 self.data(s & !3, true, seq);
-                if self.eeprom_at(s) {
+                if cart_read {
+                    // Channel 0's bus stops short of the cartridge, so a read there takes what
+                    // the data lines carry: the last unit a transfer moved, aligned down
+                    // whatever the address was. (The mGBA suite loads from a cartridge with
+                    // channel 0 and expects the word EWRAM held, the same for all three
+                    // unaligned addresses; its DMA tests expect the IWRAM word the same way.)
+                    self.dma_bus
+                } else if self.eeprom_at(s) {
                     let lo = u32::from(self.save.eeprom_read());
                     lo | u32::from(self.save.eeprom_read()) << 16
                 } else {
@@ -1714,8 +1805,19 @@ impl Bus {
                 }
             } else {
                 self.data(s & !1, false, seq);
-                if self.eeprom_at(s) { u32::from(self.save.eeprom_read()) } else { self.peek16(s & !1) }
+                if cart_read {
+                    self.dma_bus & 0xFFFF
+                } else if self.eeprom_at(s) {
+                    u32::from(self.save.eeprom_read())
+                } else {
+                    self.peek16(s & !1)
+                }
             };
+            // A halfword taken as a fallback leaves the rest of the lines as they were: the
+            // word a transfer put there is what the next four-byte read still finds.
+            if !cart_read {
+                self.dma_bus = v;
+            }
             if word {
                 self.data(d & !3, true, seq);
                 self.poke16(d & !3, v as u16);
