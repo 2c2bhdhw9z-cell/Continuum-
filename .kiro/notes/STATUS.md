@@ -1,5 +1,11 @@
 # What is finished, and what is not
 
+**25 December 2026, evening Eastern: the other cores' accuracy round. On master, in no install yet.**
+- **cGear:** the Game Gear baseball games keep their saves, 123 oddly wired cartridges are known by
+  their contents, the picture is drawn as the beam goes and the sound follows each write exactly.
+- The cArcade and cGC items of 31 October just below are on master now, with their tests passing.
+  Its cBoy item is replaced by the newer cBoy work.
+
 **31 October 2026, 8:44 PM Eastern: non-Switch core batch, saved but not built yet.**
 - **cBoy:** Advance hardware timing rose from 65 to 83 of 133 measured programs. All nine serial
   tests and all five bus-latch tests now pass; signed halfword loads, empty POP and the post-BIOS

@@ -5,7 +5,54 @@ Paste this to start a new chat:
 > Continue Continuum (repo 2c2bhdhw9z-cell/Continuum-). Read `.kiro/steering/owner-rules.md`,
 > then `.kiro/notes/HANDOFF.md`, then carry on.
 
-## START HERE (25 December 2026, afternoon Eastern): the 27 November cBoy update, and the build it missed
+## START HERE (25 December 2026, evening Eastern): the other cores' accuracy round
+
+The owner asked for cBoy and the other own cores to keep getting closer to perfect. cBoy is done
+elsewhere; this round is cGear, cArcade, cAtari, cMini and GameCube. **Pushed with `[skip ci]`, in no
+install yet**: it goes in the build after the cBoy one, when the owner says yes.
+
+**cGear.**
+- `src/cart_list.rs`, made by `scripts/make-cart-list.py` from MAME 0.289's CC0 software lists: 123
+  cartridges whose wiring can't be told from their contents, found by CRC32. New wirings: the 93C46
+  save chip (Game Gear baseball games, `src/eeprom.rs`), 4 PAK, HiCom, two Korean kinds, Dahjee A
+  and B, plain RAM carts. Game Gear cartridges that are really Master System games open as such.
+- The picture is drawn as the beam goes (mode 4), so a change part-way along a line shows there.
+  The sound chips catch up at each write. First-model Master System register masks.
+- Save states made before still load: the new parts follow the old layout (`EXTRA_MAGIC`).
+- 64 homebrew games compared before and after: two pictures differ, both meant (`scope`, `gotris`).
+- The special cartridges are proved with small programs of our own, not the real games.
+- Left: MAME's measured colour levels (needs a setting), $FFFC bit 4, a few Korean multicarts.
+
+**Brought in from `work/non-switch-cores-20261031` (written 31 October), re-tested here.**
+
+Donkey Kong boards: cArcade now plays eight more Donkey Kong-hardware
+sets. Junior King's full 256 sprites, Donkey King Jr. and Up Maguila's inverted palette chips,
+and Braze's five working high-score/Donkey Kong II kits are in. The Braze program's crossed wires
+are decoded, Donkey Kong II switches both program banks, and its 128-byte high-score EEPROM is a
+real battery save that survives Restart. Four own test-program runs match MAME 0.289 on every one
+of 860 frames, all eight names route to Arcade in the app, the complete cArcade suite and the real
+engine-loader test pass. Radar Scope remains the last part of A3; continue there.
+
+GameCube memory cards: cGC now has both GameCube memory-card slots and all
+three Nintendo card capacities: 59 blocks (512 KiB), 251 (2 MiB) and 1019 (8 MiB). Slots A and B
+have separate EXI traffic, completion interrupts, save-state command state and SRAM flash IDs.
+Two restart settings choose each slot; A stays a 251-block card by default, so every existing
+`.srm` remains compatible, and B stays empty until selected. The engine keeps B beside A as
+`<game>.gcb`; cloud backup and Wi-Fi transfer carry it, and changing capacity first keeps the old
+image as `.before-resize`. The cGC state tag is CGC7. Its complete suite passes (38 unit + 26 CPU +
+frontend/GPU + 24 machine), as do the engine persistence test, the real engine/core settings test
+and both targeted lint runs. G9 now only needs a phone rumble confirmation.
+
+
+GameCube controllers: cGC now reads four players instead of only player 1.
+All four GameCube Controller/None choices appear in the app's Controllers screen; each port gets
+its own buttons, two sticks and triggers. A game's motor reaches the phone and the matching
+physical controller for all four players, retries each frame so turning Rumble on mid-effect works,
+and stops when a controller is unplugged or the game closes. The core frontend test and the real
+engine-loaded core both drive all four motors and pass; only how the rumble feels on a real device
+remains phone-only proof.
+
+## Earlier (25 December 2026, afternoon Eastern): the 27 November cBoy update, and the build it missed
 
 - The big cBoy update of 27 November (`0c34280`) never reached an install: build 259 stopped in the
   Linux checks. `screenshot_suites_report` counted test pictures that `fetch-test-roms.sh` never
@@ -17,8 +64,8 @@ Paste this to start a new chat:
   after HBlank. All of cBoy's tests pass on the merged code.
 - `0c34280` also made **Exact the default picture drawing** (`cboy_renderer`). The owner tried Exact
   on his phone on 18 October ("Works."). Speed on a phone with it as the default is not known.
-- Not merged: `work/non-switch-cores-20261031` (GameCube memory cards, four controllers and rumble,
-  more Donkey Kong sets, and cBoy timing work older than master's).
+- `work/non-switch-cores-20261031` is merged now except its two cBoy commits, which are older than
+  what master has. Nothing on that branch is still needed.
 - The owner said on 25 December that Claude works on this repository too, straight on master.
 
 ## Earlier (14 November 2026, 8 PM Eastern): cBoy's Advance timing, first batch in
@@ -67,33 +114,6 @@ any newly passing names. Never re-pin `ALYOSHA_PASS` from a single run without c
 fuzz/homebrew suites too — the fine-grained clock and the DMA pre-emption both touch save
 states, which is why `Gba::cycle_state` carries a link transfer, an interrupt on its way and a
 cut-short DMA in the state.
-
-Second finished piece (7:34 PM, not built): cArcade now plays eight more Donkey Kong-hardware
-sets. Junior King's full 256 sprites, Donkey King Jr. and Up Maguila's inverted palette chips,
-and Braze's five working high-score/Donkey Kong II kits are in. The Braze program's crossed wires
-are decoded, Donkey Kong II switches both program banks, and its 128-byte high-score EEPROM is a
-real battery save that survives Restart. Four own test-program runs match MAME 0.289 on every one
-of 860 frames, all eight names route to Arcade in the app, the complete cArcade suite and the real
-engine-loader test pass. Radar Scope remains the last part of A3; continue there.
-
-Third finished piece (8:44 PM, not built): cGC now has both GameCube memory-card slots and all
-three Nintendo card capacities: 59 blocks (512 KiB), 251 (2 MiB) and 1019 (8 MiB). Slots A and B
-have separate EXI traffic, completion interrupts, save-state command state and SRAM flash IDs.
-Two restart settings choose each slot; A stays a 251-block card by default, so every existing
-`.srm` remains compatible, and B stays empty until selected. The engine keeps B beside A as
-`<game>.gcb`; cloud backup and Wi-Fi transfer carry it, and changing capacity first keeps the old
-image as `.before-resize`. The cGC state tag is CGC7. Its complete suite passes (38 unit + 26 CPU +
-frontend/GPU + 24 machine), as do the engine persistence test, the real engine/core settings test
-and both targeted lint runs. G9 now only needs a phone rumble confirmation. Continue through the
-remaining cGC source queue; still no `.ipa` until the whole non-Switch batch is complete.
-
-Fourth finished piece (8:52 PM, not built): cGC now reads four players instead of only player 1.
-All four GameCube Controller/None choices appear in the app's Controllers screen; each port gets
-its own buttons, two sticks and triggers. A game's motor reaches the phone and the matching
-physical controller for all four players, retries each frame so turning Rumble on mid-effect works,
-and stops when a controller is unplugged or the game closes. The core frontend test and the real
-engine-loaded core both drive all four motors and pass; only how the rumble feels on a real device
-remains phone-only proof. Continue cGC's next source item, then Radar Scope and the other queues.
 
 ## Earlier (31 October 2026, 1:45 PM Eastern): the Switch, four questions open
 

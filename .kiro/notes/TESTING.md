@@ -21,6 +21,18 @@ Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and
    whether that fixes it.
 5. Save a state, play on, load it. The game goes back to where you saved.
 
+## The install after that one: the other cores
+
+1. Open a Master System game and a Game Gear game you know. The picture and sound are right.
+2. If you have a Game Gear baseball game (World Series Baseball, The Majors, Nomo's World Series),
+   save in it, close it, open it again. The save is there.
+3. Load a Master System or Game Gear save state from before the update. It carries on.
+4. If you have Junior King, Donkey King Jr., Up Maguila or Donkey Kong II, open it. It plays.
+5. GameCube, if you have it unlocked: in the game, ⋯, Core settings, Memory card B, pick a size, and
+   restart the game. The game sees a second memory card.
+6. GameCube with Rumble on: play a game that shakes the controller. The phone or controller shakes,
+   and stops when you close the game.
+
 ## Earlier: after 246, cBoy's Advance timing (in builds 247 to 258)
 
 cBoy is the app's own Game Boy / Game Boy Color / Game Boy Advance emulator. Nothing here is a
