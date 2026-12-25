@@ -30,6 +30,9 @@ install yet**: it goes in the build after the cBoy one, when the owner says yes.
   cycles for the sound and controller chips are on by default ("Slow chip access").
 - 29 homebrew games compared before and after; states from before load and play on the same.
 
+**cMini.** Pokémon Mini games that save only as the console is switched off keep that save now
+(`docs/POKEMON_MINI_CORE.md`). Everything else already matched PokeMini.
+
 **Brought in from `work/non-switch-cores-20261031` (written 31 October), re-tested here.**
 
 Donkey Kong boards: cArcade now plays eight more Donkey Kong-hardware

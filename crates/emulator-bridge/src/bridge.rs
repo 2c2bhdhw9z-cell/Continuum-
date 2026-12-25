@@ -2018,7 +2018,11 @@ impl EmulatorBridge {
     pub fn persist_battery_save(&self, path: &str) -> Result<usize, BridgeError> {
         let mut written = 0;
         if self.memory_size(crate::memory::MEMORY_SAVE_RAM) > 0 {
-            let data = self.keep_clock_footer(path, self.battery_save()?);
+            let save = match self.power_off_save() {
+                Some(save) => save,
+                None => self.battery_save()?,
+            };
+            let data = self.keep_clock_footer(path, save);
             self.keep_resized_gamecube_card(std::path::Path::new(path), data.len())?;
             written += Self::write_save_file(std::path::Path::new(path), &data, "srm.writing")?;
         }
@@ -2055,6 +2059,13 @@ impl EmulatorBridge {
             written += Self::write_save_file(&target, &card, "gcb.writing")?;
         }
         Ok(written)
+    }
+
+    /// The save as it would be had the console been switched off now, on the one core that says:
+    /// Continuum Mini's, for the games that save only then.
+    fn power_off_save(&self) -> Option<Vec<u8>> {
+        let session = self.session.as_ref().filter(|session| session.core_id == "continuum_mini")?;
+        session.core.memory_region(crate::memory::MEMORY_MINI_POWER_OFF_SAVE).map(<[u8]>::to_vec)
     }
 
     /// The size of the Sega CD's save cartridge in the running game: BlastEm's, for a disc game;
@@ -2903,6 +2914,24 @@ mod tests {
         assert_eq!(fresh.battery_save().unwrap()[0], 0);
         assert_eq!(fresh.load_battery_save_file(&path).unwrap(), Some(8192));
         assert_eq!(&fresh.battery_save().unwrap()[..2], &[0x5A, 0xA5]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pokemon_mini_save_is_kept_as_switching_off_would_leave_it() {
+        let dir = scratch_dir("mini-power-off");
+        let path = dir.join("game.min.srm").to_str().unwrap().to_string();
+        let mut mini = running_as("continuum_mini", "pokemini", b"power-off", "game.min");
+        mini.write_memory(crate::memory::MEMORY_SAVE_RAM, 0, &[0x11]).unwrap();
+        assert_eq!(mini.persist_battery_save(&path).unwrap(), 8192);
+        assert_eq!(std::fs::read(&path).unwrap(), vec![0x5A; 8192]);
+        // The running game's own save memory isn't touched.
+        assert_eq!(mini.read_memory(crate::memory::MEMORY_SAVE_RAM, 0, 1).unwrap(), [0x11]);
+        // No other core is asked.
+        let mut other = running_as("other", "test", b"power-off", "other.rom");
+        other.write_memory(crate::memory::MEMORY_SAVE_RAM, 0, &[0x22]).unwrap();
+        other.persist_battery_save(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap()[0], 0x22);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -5,6 +5,7 @@
   their contents, the picture is drawn as the beam goes and the sound follows each write exactly.
 - **cAtari:** the sound chip works the way the real one does inside, the picture is drawn as the beam
   goes, and the console's slow moments are there.
+- **cMini:** games that save when the console is switched off keep that save.
 - **cArcade:** Radar Scope plays, with its moving grid, stars and its own sounds.
 - The cArcade and cGC items of 31 October just below are on master now, with their tests passing.
   Its cBoy item is replaced by the newer cBoy work.

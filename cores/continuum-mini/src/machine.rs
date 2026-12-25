@@ -357,6 +357,22 @@ impl Machine {
         }
     }
 
+    /// What the save chip would hold had the player switched the console off now: a copy of the
+    /// machine runs with the power button pressed for up to a second (as long as PokeMini holds it
+    /// when a game closes), so a game that saves as it is switched off can. The machine itself
+    /// carries on untouched.
+    pub fn save_after_power_off(&self) -> Vec<u8> {
+        const FRAMES: usize = 72;
+        let mut off = self.clone();
+        // Let go first: only a press asks the game to stop.
+        off.set_buttons(0, false);
+        off.set_buttons(ports::POWER, false);
+        for _ in 0..FRAMES {
+            off.run_frame();
+        }
+        off.ports.eeprom
+    }
+
     /// One instruction of the processor (or its interrupt's entry, or 8 cycles asleep).
     fn step_cpu(&mut self) -> u32 {
         let mut cpu = std::mem::take(&mut self.cpu);

@@ -35,6 +35,8 @@ Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and
    right, and it runs at full speed.
 7. GameCube with Rumble on: play a game that shakes the controller. The phone or controller shakes,
    and stops when you close the game.
+8. Pokémon Mini on cMini: play a game, get a new best score or unlock something, close the game, open
+   it again with Restart. What you earned is still there.
 
 ## Earlier: after 246, cBoy's Advance timing (in builds 247 to 258)
 

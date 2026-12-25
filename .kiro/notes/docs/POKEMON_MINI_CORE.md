@@ -44,6 +44,15 @@ the game put in RAM, and the services games call with CINT (suspend, shut down, 
 the LCD, the RAM handler, the cartridge's power, the picture chip's rate, a pulse, the structure
 test) give the same answers. With `cmini_bios` on and the player's `bios.min`, that runs instead.
 
+## Games that save when they are switched off
+
+PokeMini holds the power button for up to 72 frames as a game closes. cMini does it on a copy, each
+time the app keeps the save (every so often, on leaving the game, on leaving the app): a copy of the
+machine runs 72 frames with the power button pressed, and its save memory is what goes in the file
+(memory id 0x5C02, `Machine::save_after_power_off`, engine `persist_battery_save`). The game being
+played carries on untouched. Proved with a program of our own that saves only then
+(`tests/libretro.rs`) and in the engine (`a_pokemon_mini_save_is_kept_as_switching_off_would_leave_it`).
+
 ## How it is proved
 
 `tests/console_pokemini.rs` runs PokeMini itself (`pmharness`, built by
@@ -85,9 +94,6 @@ played back exactly, reset, 60 Hz). Run:
 
 ## Known gaps
 
-- PokeMini holds the power button for up to 72 frames when a game closes, so a game that saves on
-  power-off can save. In Continuum the app saves the save memory before the core is closed, so
-  the core can't do that on its own.
 - The infrared setting connects the console's infrared lines, but no two-phone transport carries
   them yet; with nothing connected the receiver reads dark, as on PokeMini (which has no infrared).
 - No colour games (neither has PokeMini's libretro core).

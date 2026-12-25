@@ -105,6 +105,47 @@ fn game() -> Vec<u8> {
     b
 }
 
+/// The same game, writing $5A to the save chip's byte $123 when the power button is pressed.
+fn saves_at_power_off() -> Vec<u8> {
+    const SDA: u8 = 0x04;
+    const SCL: u8 = 0x08;
+    let mut b = game();
+    let mut code = Vec::new();
+    let mut lines = |v: u8| code.extend_from_slice(&[0xDD, 0x61, v]);
+    // Start; the chip, the address and the byte, each with its acknowledge; stop.
+    lines(SDA | SCL);
+    lines(SCL);
+    lines(0);
+    for byte in [0xA0u8, 0x01, 0x23, 0x5A] {
+        for k in (0..8).rev() {
+            let d = if byte >> k & 1 != 0 { SDA } else { 0 };
+            lines(d);
+            lines(d | SCL);
+            lines(d);
+        }
+        lines(0);
+        lines(SCL);
+        lines(0);
+    }
+    lines(SCL);
+    lines(SDA | SCL);
+    // The button's interrupt answered; return.
+    code.extend_from_slice(&[0xDD, 0x29, 0x80, 0xF9]);
+    b[0x4000..0x4000 + code.len()].copy_from_slice(&code);
+    // The power button's slot in the table.
+    let off = (0x4000i64 - 0x215C - 2) as u16;
+    b[0x215C..0x215F].copy_from_slice(&[0xF3, off as u8, (off >> 8) as u8]);
+    // Before the game's own start: the save chip's lines as outputs, the buttons' interrupts on.
+    let start: &[u8] = &[0xB4, 0x20, 0xDD, 0x60, SDA | SCL, 0xDD, 0x21, 0x0C, 0xDD, 0x25, 0x80];
+    b[0x4800..0x4800 + start.len()].copy_from_slice(start);
+    let at = 0x4800 + start.len();
+    let back = (0x2400i64 - at as i64 - 2) as u16;
+    b[at..at + 3].copy_from_slice(&[0xF3, back as u8, (back >> 8) as u8]);
+    let to = (0x4800i64 - 0x2102 - 2) as u16;
+    b[0x2102..0x2105].copy_from_slice(&[0xF3, to as u8, (to >> 8) as u8]);
+    b
+}
+
 fn load(rom: &[u8], hz60: bool) {
     *HZ60.lock().unwrap() = hz60;
     retro_set_environment(env);
@@ -176,6 +217,19 @@ fn a_game_runs_through_the_libretro_interface_as_on_pokemini_s_core() {
     retro_reset();
     run(30);
     assert!(ram()[0x500] < 30);
+    retro_unload_game();
+    retro_deinit();
+
+    // A game that saves when the console is switched off: its save is there to be kept, and the
+    // game carries on as if nothing had been asked.
+    load(&saves_at_power_off(), false);
+    run(20);
+    let save = |id| unsafe { std::slice::from_raw_parts(retro_get_memory_data(id) as *const u8, retro_get_memory_size(id)) }.to_vec();
+    let (before, live) = (ram(), save(0));
+    let kept = save(MEMORY_POWER_OFF_SAVE);
+    assert_eq!((live[0x123], kept[0x123]), (0xFF, 0x5A));
+    assert!((0..kept.len()).all(|i| i == 0x123 || kept[i] == live[i]));
+    assert_eq!((ram(), save(0)), (before, live));
     retro_unload_game();
     retro_deinit();
 

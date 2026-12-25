@@ -60,6 +60,9 @@ pub struct DiagnosticCore {
     /// A pretend GameCube slot-B card (`MEMORY_GAMECUBE_CARD_B`, 512 KB), only when the loaded
     /// content starts with `gc-card-b`, for the engine's second-card sidecar tests.
     gamecube_card_b: Vec<u8>,
+    /// A pretend save as it would be after switching off (`MEMORY_MINI_POWER_OFF_SAVE`), only when
+    /// the loaded content starts with `power-off`.
+    power_off_save: Vec<u8>,
 }
 
 impl DiagnosticCore {
@@ -108,6 +111,7 @@ impl DiagnosticCore {
             rtc: Vec::new(),
             ram_cart: Vec::new(),
             gamecube_card_b: Vec::new(),
+            power_off_save: Vec::new(),
         }
     }
 
@@ -234,6 +238,7 @@ impl EmulatorCore for DiagnosticCore {
             self.save_ram.resize(Self::SAVE_RAM_BYTES, 0);
         }
         self.gamecube_card_b = if gamecube_cards { vec![0; 512 * 1024] } else { Vec::new() };
+        self.power_off_save = if content.starts_with(b"power-off") { vec![0x5A; 8192] } else { Vec::new() };
         // Paint an initial frame so the framebuffer is meaningful the moment content
         // is loaded, rather than a black flash until the first `run_frame`. Real
         // cores behave the same way — `retro_load_game` leaves the framebuffer in a
@@ -354,6 +359,7 @@ impl EmulatorCore for DiagnosticCore {
             crate::memory::MEMORY_RTC if !self.rtc.is_empty() => Some(&self.rtc),
             crate::memory::MEMORY_SEGACD_RAM_CART if !self.ram_cart.is_empty() => Some(&self.ram_cart),
             crate::memory::MEMORY_GAMECUBE_CARD_B if !self.gamecube_card_b.is_empty() => Some(&self.gamecube_card_b),
+            crate::memory::MEMORY_MINI_POWER_OFF_SAVE if !self.power_off_save.is_empty() => Some(&self.power_off_save),
             _ => None,
         }
     }

@@ -25,6 +25,11 @@ pub const MEMORY_SEGACD_RAM_CART: u32 = 0x5C00;
 /// every existing 2 MB `.srm` keeps working; slot B is persisted beside it as `.gcb`.
 pub const MEMORY_GAMECUBE_CARD_B: u32 = 0x5C01;
 
+/// Not libretro's: Continuum Mini's save memory as it would be had the console been switched off
+/// now. Some games save only then, and closing one in the app presses no button, so this is what
+/// `persist_battery_save` keeps for that core. Asking for it runs a copy of the game for a second.
+pub const MEMORY_MINI_POWER_OFF_SAVE: u32 = 0x5C02;
+
 /// A readable name for a region id, for status lines. Never empty.
 pub fn region_name(id: u32) -> &'static str {
     match id {
@@ -34,6 +39,7 @@ pub fn region_name(id: u32) -> &'static str {
         MEMORY_VIDEO_RAM => "video RAM",
         MEMORY_SEGACD_RAM_CART => "save cartridge",
         MEMORY_GAMECUBE_CARD_B => "memory card B",
+        MEMORY_MINI_POWER_OFF_SAVE => "save RAM after switching off",
         _ => "unknown memory region",
     }
 }
@@ -74,6 +80,7 @@ mod tests {
         assert_eq!(MEMORY_SYSTEM_RAM, 2);
         assert_eq!(MEMORY_VIDEO_RAM, 3);
         assert_ne!(MEMORY_SEGACD_RAM_CART, MEMORY_GAMECUBE_CARD_B);
+        assert_ne!(MEMORY_MINI_POWER_OFF_SAVE, MEMORY_GAMECUBE_CARD_B);
     }
 
     #[test]

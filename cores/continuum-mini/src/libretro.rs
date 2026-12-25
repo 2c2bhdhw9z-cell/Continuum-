@@ -74,6 +74,10 @@ const PIXEL_XRGB: u32 = 1;
 const JOY: u32 = 1;
 const MEMORY_SAVE: u32 = 0;
 const MEMORY_SYSTEM: u32 = 2;
+/// Not libretro's: the save memory as it would be had the console been switched off now, for the
+/// app to keep instead of `MEMORY_SAVE` (crates/emulator-bridge/src/memory.rs has the same number).
+/// Worked out afresh each time its pointer is asked for.
+pub const MEMORY_POWER_OFF_SAVE: u32 = 0x5C02;
 /// A saved state's room: the machine without its cartridge comes to well under this.
 const STATE_SIZE: usize = 256 * 1024;
 const STATE_VERSION: u32 = 2;
@@ -96,6 +100,7 @@ static CB: Mutex<Cb> = Mutex::new(Cb {
 static CORE: Mutex<Option<Core>> = Mutex::new(None);
 struct Core {
     m: Machine,
+    power_off_save: Vec<u8>,
     s: Settings,
     frame: Vec<u32>,
     frame_no: u64,
@@ -347,6 +352,7 @@ pub unsafe extern "C" fn retro_load_game(g: *const RetroGameInfo) -> bool {
     let k = s.scale as usize;
     *CORE.lock().unwrap() = Some(Core {
         m,
+        power_off_save: Vec::new(),
         s,
         frame: vec![0; WIDTH * HEIGHT * k * k],
         frame_no: 0,
@@ -635,13 +641,17 @@ pub extern "C" fn retro_get_memory_data(id: u32) -> *mut c_void {
     match id {
         MEMORY_SAVE => c.m.ports.eeprom.as_mut_ptr() as *mut c_void,
         MEMORY_SYSTEM => c.m.mem.as_mut_ptr() as *mut c_void,
+        MEMORY_POWER_OFF_SAVE => {
+            c.power_off_save = c.m.save_after_power_off();
+            c.power_off_save.as_mut_ptr() as *mut c_void
+        }
         _ => std::ptr::null_mut(),
     }
 }
 #[no_mangle]
 pub extern "C" fn retro_get_memory_size(id: u32) -> usize {
     match id {
-        MEMORY_SAVE => EEPROM_SIZE,
+        MEMORY_SAVE | MEMORY_POWER_OFF_SAVE => EEPROM_SIZE,
         MEMORY_SYSTEM => MEMORY,
         _ => 0,
     }
