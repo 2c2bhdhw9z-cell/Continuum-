@@ -100,7 +100,7 @@
       "id": "B12",
       "done": false,
       "title": "Game Boy and Color timing against tests recorded from real consoles (owner, 25 December 2026: keep getting closer to perfect)",
-      "result": "25 December: timing rebuilt; Gambatte's suite 3,103 to 4,838 of 5,225, gbmicrotest 390 to 480 of 513, AGE 5 to 35 of 48. Built, not yet in an install. What is left is in HANDOFF.md."
+      "result": "25 December: timing rebuilt; Gambatte's suite 3,103 to 4,895 of 5,225, gbmicrotest 390 to 480 of 513, AGE 5 to 35 of 48. Built, not yet in an install. What is left is in HANDOFF.md."
     },
     {
       "id": "S1",

@@ -165,6 +165,8 @@ pub(crate) struct Clock {
     wy_fresh: bool,
     /// The window started at WX 166 on the dot before, which the interrupt line takes for HBlank.
     wx_166: bool,
+    /// The background fetch the window's start on this line put aside.
+    held: Option<fifo::Held>,
     /// Objects of this line's scan looked at so far.
     scanned: u8,
     /// The last Y and X the scan read, which it goes on using while OAM is being copied to.
@@ -234,6 +236,7 @@ impl Default for Clock {
             wy_due: false,
             wy_fresh: false,
             wx_166: false,
+            held: None,
             scanned: 0,
             scan_y: 0,
             scan_x: 0,
@@ -617,6 +620,9 @@ impl Ppu {
         self.scan();
         self.lcdc = v;
         self.clock.wy_due = true;
+        if v & 0x20 == 0 {
+            self.window_cut_short();
+        }
         if was && !self.on() {
             self.fifo.active = false;
             // An HBlank copy waiting for its HBlank gets it as the picture stops.
@@ -688,8 +694,8 @@ impl Ppu {
         self.oam[usize::from(at)]
     }
 
-    /// The object scan, brought up to this dot: an object every two dots from dot 4 (a Color) or
-    /// 6 (a Game Boy). Nothing can tell it is not done object by object, as long as it is up to
+    /// The object scan, brought up to this dot: an object every two dots from dot 4 (a Color; 5 in
+    /// double speed) or 6 (a Game Boy). Nothing can tell it is not done object by object, as long as it is up to
     /// date before anything it reads changes.
     fn scan(&mut self) {
         self.scan_to(self.dot);
@@ -699,9 +705,14 @@ impl Ppu {
         if !self.on() || self.ly >= 144 || self.first_line || self.dot < 5 {
             return;
         }
-        let from = if self.cgb_hardware { 4 } else { 6 };
+        let from = match (self.cgb_hardware, self.clock.double) {
+            (true, false) => 4,
+            (true, true) => 5,
+            _ => 6,
+        };
         let upto = ((dot + 1).saturating_sub(from) / 2).min(40) as u8;
-        let tall = self.lcdc & 0x04 != 0;
+        // A Color's scan sees LCDC as the drawer does, which in double speed is a dot early.
+        let tall = if self.cgb_hardware { self.lcdc_seen() } else { self.lcdc } & 0x04 != 0;
         let limit = if self.no_sprite_limit { 40 } else { 10 };
         while self.clock.scanned < upto {
             let i = self.clock.scanned;
@@ -837,7 +848,7 @@ impl Ppu {
         self.ly += 1;
         self.clock.end = 0;
         self.clock.next = 0;
-        if self.ly == 144 {
+        if self.ly == 144 && !self.fifo.win_carry {
             self.window_line = 0xFF;
         }
         if self.ly == 154 {

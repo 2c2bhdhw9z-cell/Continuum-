@@ -70,6 +70,19 @@ pub(super) struct Obj {
     extra: bool,
 }
 
+/// What the window's start pushes aside.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct Held {
+    bg_len: u8,
+    state: u8,
+    tile: u8,
+    attr: u8,
+    data: [u8; 2],
+    tile_addr: u16,
+    data_addr: u16,
+    y: u8,
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub(super) struct Fifo {
     pub active: bool,
@@ -316,6 +329,9 @@ impl Ppu {
                 first
             }
         };
+        if reg == 0x40 && self.colour_console() {
+            self.scan(); // with the sprite size as it was
+        }
         self.landed.reg[usize::from(reg & 0x0F)] = Some(now);
         if step != Land::Hold {
             self.trace_land(reg, now, before);
@@ -342,8 +358,22 @@ impl Ppu {
             // colour-0 pixel `push_dot` would otherwise insert, for the rest of the line.
             if before & 0x20 != 0 && now & 0x20 == 0 && self.fifo.win_fetching {
                 self.fifo.no_blank = true;
+                self.window_cut_short();
             }
         }
+    }
+
+    /// The window was switched off. On a Color, if its first fetch is still running, that ends it
+    /// there and then, and the background carries on from where the window stopped it.
+    pub(super) fn window_cut_short(&mut self) {
+        if !self.colour_console() || !self.fifo.win_fetching || self.fifo.bg_len != 0 {
+            return;
+        }
+        let Some(h) = self.clock.held.take() else { return };
+        let f = &mut self.fifo;
+        (f.win, f.win_fetching) = (false, false);
+        (f.bg_len, f.state, f.tile, f.attr, f.data) = (h.bg_len, h.state, h.tile, h.attr, h.data);
+        (f.tile_addr, f.data_addr, f.y) = (h.tile_addr, h.data_addr, h.y);
     }
 
     /// The register holds what the picture hardware has seen: the write has fully landed.
@@ -397,7 +427,7 @@ impl Ppu {
         self.seen(0x4B)
     }
 
-    fn lcdc_seen(&self) -> u8 {
+    pub(super) fn lcdc_seen(&self) -> u8 {
         self.seen(0x40)
     }
 
@@ -713,6 +743,11 @@ impl Ppu {
                 self.fifo.win = true;
                 self.fifo.win_tile_x = 0;
                 self.fifo.win_fetching = true;
+                let f = &self.fifo;
+                self.clock.held = Some(Held {
+                    bg_len: f.bg_len, state: f.state, tile: f.tile, attr: f.attr, data: f.data,
+                    tile_addr: f.tile_addr, data_addr: f.data_addr, y: f.y,
+                });
                 // The fetcher restarts and the FIFO is thrown away: a whole tile fetch of dots.
                 self.fifo.state = B_A;
                 self.fifo.bg_len = 0;
@@ -883,6 +918,11 @@ impl Ppu {
         // WX 166 on a DMG starts the window during HBlank, where the position is briefly 160
         // again: the next line begins with the window already running, from its second tile
         // (the first counts as fetched here) and on a further row.
+        // The last line of the picture does it too, into the next picture, whose count of rows
+        // starts there.
+        if self.ly == 143 {
+            self.window_line = 0xFF;
+        }
         self.fifo.win_carry = !self.colour_console() && self.wy_hit && self.lcdc_seen() & 0x20 != 0 && self.wx_seen() == 166;
         if self.fifo.win_carry {
             self.window_line = self.window_line.wrapping_add(1);

@@ -16,7 +16,7 @@ round below, when the owner says yes.
   register write lands (`bus.rs`, `Clocking`, `landing`, `write_late`) now follow the console tick by
   tick. SameBoy was read for behaviour; no code of its is in here.
 - **The measure** is new: `tests/gambatte.rs`, 5,225 checks whose answers were read off a real Game
-  Boy and a real Color. 3,103 passed before, 4,838 now (SameBoy: 4,387 of the 4,894 that show digits
+  Boy and a real Color. 3,103 passed before, 4,895 now (SameBoy: 4,387 of the 4,894 that show digits
   or make sound). `FLOOR` holds the score per folder. `GAMBATTE=<name part>` runs some and prints the
   wrong ones. gbmicrotest 390 to 480 of 513, AGE 5 to 35 of 48, cgb-acid-hell and strikethrough now
   match. Mooneye, Mealybug and Blargg stay full.
@@ -25,9 +25,10 @@ round below, when the owner says yes.
 - **Save states from before load and play on the same** (tried with 44 made by the old code). The new
   parts follow the old layout behind `TIMING_MAGIC`.
 - A frame costs about a third less than before on the exact drawer.
-- **Left**, most useful first: SCY changed mid-line in double speed (15 pictures), the window with
-  WX near 166 (45), video copies across HALT or a speed switch (53), channel 1's phase
-  after a speed switch and at power on (about 75), objects during a sprite copy (`late_sp*`, 19).
+- A second round the same evening: SCY and sprite size changed mid-line in double speed, the window
+  switched off during its first fetch on a Color, the WX 166 carry, and STAT written on a Color.
+- **Left**, most useful first: video copies across HALT or a speed switch (53), channel 1's phase
+  after a speed switch and at power on (about 75), objects during a sprite copy (`late_sp*`, 19), WY written late (11), palettes on a Game Boy (8).
 
 ## Earlier (25 December 2026, evening Eastern): the other cores' accuracy round
 

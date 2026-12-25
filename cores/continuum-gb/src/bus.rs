@@ -531,8 +531,8 @@ impl Bus {
                 // A Color takes LCDC whole at the end; changing tile select, either way, glitches
                 // a bitplane read on the next dot (`Ppu::bitplane_read`).
                 0xFF40 if (self.ppu.lcdc ^ v) & 0x10 != 0 => [Some((4, Land::TileSel(v))), None],
-                // SCX a dot early in double speed.
-                0xFF43 if self.double_speed => [Some((2, Land::Value(v))), None],
+                // SCX and SCY a dot early in double speed.
+                0xFF42 | 0xFF43 if self.double_speed => [Some((2, Land::Value(v))), None],
                 // A Color (CPU CGB C and earlier) writes a palette register a dot before the end,
                 // whole: no old-OR-new dot as on a Game Boy. A CGB D or later (and an Advance)
                 // a dot earlier still (SameBoy's GB_CONFLICT_PALETTE_CGB).
@@ -573,8 +573,16 @@ impl Bus {
             // others, and in double speed its HBlank one.
             0xFF41 if !self.cgb_hardware => Some(self.ppu.stat_glitch()),
             0xFF41 => {
-                let late = if self.double_speed { 0x08 } else { 0x40 };
-                Some(self.ppu.stat_enable & late | v & !late)
+                let old = self.ppu.stat_enable;
+                Some(if self.double_speed {
+                    old & 0x08 | v & !0x08
+                } else {
+                    // HBlank's and VBlank's stay on that tick too, so changing from one of them to
+                    // another does not make the line drop in between; HBlank's not when the object
+                    // scan's comes on instead.
+                    let held = if v & 0x20 != 0 { 0x50 } else { 0x58 };
+                    old & held | v & !0x40
+                })
             }
             _ => return false,
         };

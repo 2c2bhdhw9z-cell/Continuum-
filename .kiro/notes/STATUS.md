@@ -1,7 +1,7 @@
 # What is finished, and what is not
 
 **25 December 2026, evening Eastern: cBoy's Game Boy and Color timing rebuilt. On master, in no install yet.**
-- Of 5,225 checks recorded from a real Game Boy and a real Color, 4,838 now come out right (3,103
+- Of 5,225 checks recorded from a real Game Boy and a real Color, 4,895 now come out right (3,103
   before). Two test pictures that were a line or a dot off now match exactly. Old save states load.
 - **Built, untested**: no phone has seen it. Steps A to C under "The install after that one" in
   TESTING.md.

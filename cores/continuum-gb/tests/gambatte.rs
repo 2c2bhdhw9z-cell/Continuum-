@@ -5,7 +5,7 @@
 //! `_outaudio0`/`_outaudio1` silence or sound, or a picture next to the ROM.
 //!
 //! The suite is measured, folder by folder, against the counts in `FLOOR`: a folder may only ever
-//! pass more. `GAMBATTE=<part of a name>` runs just those and prints each one that is wrong.
+//! pass more. `GAMBATTE=<part of a name>[,<another>]` runs just those and prints each one that is wrong.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -204,38 +204,38 @@ const FLOOR: &[(&str, usize)] = &[
     ("cgb:ly0", 58), // of 63
     ("cgb:lyc0int_m0irq", 4), // of 4
     ("cgb:lyc153int_m2irq", 8), // of 10
-    ("cgb:lycEnable", 131), // of 147
+    ("cgb:lycEnable", 133), // of 147
     ("cgb:lycint_ly", 4), // of 4
     ("cgb:lycint_lycflag", 8), // of 8
     ("cgb:lycint_lycirq", 2), // of 2
     ("cgb:lycint_m0stat", 4), // of 4
     ("cgb:lycm2int", 9), // of 9
     ("cgb:lywrite", 4), // of 4
-    ("cgb:m0enable", 85), // of 98
+    ("cgb:m0enable", 87), // of 98
     ("cgb:m0int_m0irq", 2), // of 2
     ("cgb:m0int_m0stat", 8), // of 8
     ("cgb:m0int_m3stat", 4), // of 4
     ("cgb:m1", 92), // of 109
-    ("cgb:m2enable", 65), // of 78
+    ("cgb:m2enable", 67), // of 78
     ("cgb:m2int_m0irq", 40), // of 40
     ("cgb:m2int_m0stat", 4), // of 4
     ("cgb:m2int_m2irq", 12), // of 12
     ("cgb:m2int_m2stat", 6), // of 6
     ("cgb:m2int_m3stat", 34), // of 34
-    ("cgb:miscmstatirq", 130), // of 140
+    ("cgb:miscmstatirq", 137), // of 140
     ("cgb:oam_access", 43), // of 45
-    ("cgb:oamdma", 404), // of 418
+    ("cgb:oamdma", 406), // of 418
     ("cgb:scx_during_m3", 94), // of 97
-    ("cgb:scy", 28), // of 43
+    ("cgb:scy", 43), // of 43
     ("cgb:serial", 44), // of 46
     ("cgb:sound", 136), // of 161
     ("cgb:speedchange", 204), // of 242
-    ("cgb:sprites", 370), // of 380
+    ("cgb:sprites", 377), // of 380
     ("cgb:tima", 117), // of 119
     ("cgb:undef_ops", 10), // of 10
     ("cgb:vram_m3", 33), // of 35
     ("cgb:vramw_m3end", 24), // of 24
-    ("cgb:window", 245), // of 273
+    ("cgb:window", 260), // of 273
     ("dmg:bgtiledata", 16), // of 16
     ("dmg:bgtilemap", 16), // of 16
     ("dmg:display_startstate", 4), // of 4
@@ -279,7 +279,7 @@ const FLOOR: &[(&str, usize)] = &[
     ("dmg:undef_ops", 10), // of 10
     ("dmg:vram_m3", 15), // of 15
     ("dmg:vramw_m3end", 12), // of 12
-    ("dmg:window", 186), // of 203
+    ("dmg:window", 191), // of 203
 ];
 
 #[test]
@@ -292,7 +292,7 @@ fn gambatte_report() {
         return;
     }
     if let Some(o) = &only {
-        all.retain(|c| c.name.contains(o.as_str()));
+        all.retain(|c| o.split(',').any(|part| c.name.contains(part)));
     }
     let next = AtomicUsize::new(0);
     let results = Mutex::new(vec![None; all.len()]);
