@@ -36,15 +36,6 @@ const HI_A: u8 = 4;
 const HI_R: u8 = 5;
 const PUSH: u8 = 6;
 
-/// Dots at the start of mode 3, from the dot it shows in STAT, before the fetcher's first step:
-/// the line's first fetch begins on the sixth dot after that one. SameBoy's, and measured rather
-/// than taken on trust: with it, every SCX, palette and WX write in the 24 Game Boy Mealybug tests
-/// lands with the drawer's position, LCD x, fetcher step, object fetch, window and FIFO exactly
-/// where SameBoy's are (scripts/sameboy/compare-landings.py; .kiro/notes/docs/CBOY_EXACT_DRAWER.md).
-/// The bus hands the drawer each write on the dot the hardware does (`Bus::landing`), so there is
-/// no correction on this side.
-const DELAY: u16 = 6;
-
 /// The position counter's value when mode 3 begins: 16 pixels before the LCD's first one.
 const START: u8 = 0xF0;
 /// Where it jumps to once the line's fine scroll has been accounted for: 8 pixels before.
@@ -73,12 +64,16 @@ pub(super) struct Obj {
     idx: u8,
     x: u8,
     y: u8,
+    /// Past the ten objects a line can hold (only with that limit switched off): drawn, but in
+    /// no time, so the game's timing stays the hardware's.
+    #[serde(skip)]
+    extra: bool,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 pub(super) struct Fifo {
     pub active: bool,
-    /// Dots since mode 3 began.
+    /// Unused: dots since mode 3 began, once, and still in the save state's layout.
     dots: u16,
     /// Where the PPU is on the line, counted as the hardware counts it (see `START`).
     pos: u8,
@@ -107,7 +102,7 @@ pub(super) struct Fifo {
     win_fetching: bool,
     /// WX 166 on a DMG left the window running as the line ended, so the next line starts with
     /// it already active (see `fifo_finish`).
-    win_carry: bool,
+    pub win_carry: bool,
     /// The Color: WX matched the position mid-fetch, so a read is skipped and a byte repeats.
     wx_glitch: bool,
     /// The tile set the last bitplane address was worked out in (LCDC bit 4 then), and the last
@@ -215,7 +210,7 @@ fn de_objs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Obj>, D::Error>
 }
 
 impl Ppu {
-    /// Mode 3 begins: scan OAM for this line's objects and reset the fetcher.
+    /// Mode 3 begins: take the objects the scan found and reset the fetcher.
     pub(super) fn fifo_start(&mut self) {
         let f = &mut self.fifo;
         let carry = f.win_carry;
@@ -239,24 +234,8 @@ impl Ppu {
         // takes anything, and how many of the first real tile's pixels follow them out is what
         // the low three bits of SCX do.
         f.bg_len = 8;
-        let height: i16 = if self.lcdc_seen() & 0x04 != 0 { 16 } else { 8 };
-        let line = i16::from(self.ly);
-        let limit = if self.no_sprite_limit { 40 } else { 10 };
-        for i in 0..40u8 {
-            let y = self.oam[usize::from(i) * 4];
-            let x = self.oam[usize::from(i) * 4 + 1];
-            let top = i16::from(y) - 16;
-            if line < top || line >= top + height {
-                continue;
-            }
-            if self.fifo.objs.len() == limit {
-                break;
-            }
-            // Reverse sorted by X, so the object the LCD reaches next is at the end; among
-            // objects sharing an X the lower OAM index is fetched first, and so wins on a DMG.
-            let at = self.fifo.objs.iter().position(|o| o.x <= x).unwrap_or(self.fifo.objs.len());
-            self.fifo.objs.insert(at, Obj { idx: i, x, y });
-        }
+        let found = &mut self.clock.found;
+        self.fifo.objs.extend(found.drain(..).map(|(idx, x, y, extra)| Obj { idx, x, y, extra }));
     }
 
     /// The row of the map the fetcher is reading: the window's own row counter, or the line
@@ -270,8 +249,36 @@ impl Ppu {
         }
     }
 
-    fn vram_at(&self, addr: u16) -> u8 {
-        self.vram[usize::from(addr) & 0x3FFF]
+    /// A byte of video memory as the fetcher gets it. A copy into VRAM leaves it nothing and
+    /// notes what it asked for; a copy into OAM that is itself reading video memory puts its own
+    /// address on the same lines, so both get the byte the two addresses make together.
+    fn vram_at(&mut self, addr: u16) -> u8 {
+        if self.clock.hdma {
+            self.clock.hdma_addr = Some(addr);
+            return 0;
+        }
+        let mut addr = addr & 0x3FFF;
+        let dma = self.clock.dma;
+        if dma.moving() && dma.src & 0xE000 == 0x8000 {
+            let back = u16::from(!dma.held);
+            let theirs = dma.src.wrapping_sub(back) & 0x1FFF;
+            if !self.colour_console() {
+                addr |= theirs;
+            } else if let Some(clash) = dma.clash {
+                addr = clash & 0x1FFF | addr & 0x2000;
+            } else if !dma.fresh && !dma.held {
+                addr = addr & 0x2000 | theirs;
+            } else {
+                addr &= 0x2000 | theirs;
+                self.clock.dma.clash = (!dma.held).then_some(addr);
+            }
+            let bank = usize::from(self.clock.vram_bank) * 0x2000;
+            let at = usize::from(dma.dest) - usize::from(back);
+            if at < 0xA0 {
+                self.oam[at] = self.vram[usize::from(addr & 0x1FFF) + bank];
+            }
+        }
+        self.vram[usize::from(addr)]
     }
 
     /// One step of a CPU write to a picture register reaching the picture hardware, on the dot
@@ -606,8 +613,8 @@ impl Ppu {
             2 => {
                 self.fetcher_dot();
                 let Some(o) = self.fifo.objs.last().copied() else { return };
-                self.fifo.obj_tile = self.oam[usize::from(o.idx) * 4 + 2];
-                self.fifo.obj_flags = self.oam[usize::from(o.idx) * 4 + 3];
+                self.fifo.obj_tile = self.oam_bus(o.idx * 4 + 2);
+                self.fifo.obj_flags = self.oam_bus(o.idx * 4 + 3);
             }
             // The first byte's row address, and LCDC bit 2 with it, is worked out the dot before
             // the byte is read, as a background bitplane's is; the second byte's is worked out
@@ -634,6 +641,17 @@ impl Ppu {
             _ => {}
         }
         self.fifo.obj_step += 1;
+    }
+
+    /// An object past the ten a line can hold, drawn without the hardware's fetch.
+    fn fetch_extra_object(&mut self) {
+        let Some(o) = self.fifo.objs.last().copied() else { return };
+        self.fifo.obj_tile = self.oam[usize::from(o.idx) * 4 + 2];
+        self.fifo.obj_flags = self.oam[usize::from(o.idx) * 4 + 3];
+        let at = usize::from(self.obj_row_addr());
+        self.fifo.obj_data = [self.vram[at], self.vram[at + 1]];
+        self.obj_overlay();
+        self.fifo.objs.pop();
     }
 
     /// The address of the object row on this line. LCDC bit 2 is read here, not at the OAM scan.
@@ -698,6 +716,7 @@ impl Ppu {
                 // The fetcher restarts and the FIFO is thrown away: a whole tile fetch of dots.
                 self.fifo.state = B_A;
                 self.fifo.bg_len = 0;
+                self.clock.wx_166 = self.wx_seen() == 166;
                 extra = self.wx_seen() == 0 && self.scx_seen() & 7 != 0 && !self.colour_console();
             } else if !self.colour_console() && self.wx_seen() == 166 && self.wx_seen() == pos.wrapping_add(7) {
                 // WX 166 is one past the last position a DMG's window can start at, but the row
@@ -809,22 +828,22 @@ impl Ppu {
         if !self.fifo.active {
             return;
         }
-        self.fifo.dots += 1;
-        if self.fifo.dots <= DELAY {
-            return;
-        }
         if self.fifo.obj_fetch {
             self.obj_fetch_dot();
             return;
         }
-        if self.window_dot() {
+        if !self.clock.wy_fresh && self.window_dot() {
             return;
         }
         // Objects the LCD has gone past are dropped; one whose X has come up is fetched now.
         while self.fifo.objs.last().is_some_and(|o| o.x < self.obj_match_x()) {
             self.fifo.objs.pop();
         }
-        if (self.lcdc_seen() & 0x02 != 0 || self.colour_console()) && self.fifo.objs.last().is_some_and(|o| o.x == self.obj_match_x()) {
+        while (self.lcdc_seen() & 0x02 != 0 || self.colour_console()) && self.fifo.objs.last().is_some_and(|o| o.x == self.obj_match_x()) {
+            if self.fifo.objs.last().is_some_and(|o| o.extra) {
+                self.fetch_extra_object();
+                continue;
+            }
             self.fifo.obj_fetch = true;
             self.fifo.obj_step = 0;
             self.obj_fetch_dot();
@@ -837,7 +856,7 @@ impl Ppu {
         }
     }
 
-    fn fifo_finish(&mut self) {
+    pub(super) fn fifo_finish(&mut self) {
         self.fifo.active = false;
         // The PPU and the LCD can come out of step; the LCD holds the last colour it was given.
         let mut x = usize::from(self.fifo.lcd_x);
@@ -854,10 +873,12 @@ impl Ppu {
             x += 1;
         }
         let base = usize::from(self.ly) * W;
-        self.frame[base..base + W].copy_from_slice(&self.fifo.row);
-        if self.shade.len() == W * H {
-            self.shade[base..base + W].copy_from_slice(&self.fifo.shade);
-            self.source[base..base + W].copy_from_slice(&self.fifo.source);
+        if !self.no_render {
+            self.frame[base..base + W].copy_from_slice(&self.fifo.row);
+            if self.shade.len() == W * H {
+                self.shade[base..base + W].copy_from_slice(&self.fifo.shade);
+                self.source[base..base + W].copy_from_slice(&self.fifo.source);
+            }
         }
         // WX 166 on a DMG starts the window during HBlank, where the position is briefly 160
         // again: the next line begins with the window already running, from its second tile
@@ -865,21 +886,6 @@ impl Ppu {
         self.fifo.win_carry = !self.colour_console() && self.wy_hit && self.lcdc_seen() & 0x20 != 0 && self.wx_seen() == 166;
         if self.fifo.win_carry {
             self.window_line = self.window_line.wrapping_add(1);
-        }
-    }
-
-    /// The line ended with the pipeline still running (a guard; mode 0 is long enough that
-    /// hardware timing cannot reach here).
-    pub(super) fn fifo_force_end(&mut self) {
-        if self.fifo.active {
-            let mut n = 0;
-            while self.fifo.active && n < 2000 {
-                self.fifo_dot();
-                n += 1;
-            }
-            if self.fifo.active {
-                self.fifo_finish();
-            }
         }
     }
 

@@ -42,7 +42,7 @@ pub struct Ppu {
     pub vram: Vec<u8>,
     pub oam: Vec<u8>,
     pub lcdc: u8,
-    stat_enable: u8,
+    pub stat_enable: u8,
     pub scy: u8,
     pub scx: u8,
     pub ly: u8,
@@ -125,7 +125,138 @@ pub struct Ppu {
     /// the other way round (`land`).
     #[serde(skip)]
     landed: Landed,
+    /// Where the line's state machine is (`Clock`). Carried after the fixed layout of a save
+    /// state (gb.rs), because it was added after that layout was.
+    #[serde(skip)]
+    pub(crate) clock: Clock,
 }
+
+/// The picture hardware's line state machine, to the dot: what each part of the console is told,
+/// and when. STAT's mode bits, the mode the interrupt line looks at, the LY the CPU reads and the
+/// LY that is compared with LYC all change on dots of their own, and a program that times itself
+/// against the screen can tell them apart. `Ppu::dot` counts the dots of the line, from 0 as the
+/// hardware moves on to it: LY shows it from dot 3 and the object scan starts on dot 4.
+///
+/// The dots are SameBoy's (MIT; read, not copied), and are held to Gambatte's, Mooneye's,
+/// GBMicrotest's and AGE's hardware-checked tests.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Clock {
+    /// LY as the CPU reads it.
+    pub ly: u8,
+    /// The LY compared with LYC, or -1 while LY is changing and nothing matches.
+    cmp: i16,
+    /// The mode the STAT interrupt line looks at, 3 when there is none to look at.
+    irq_mode: u8,
+    /// The LY=LYC input of the interrupt line, which holds through the dots nothing matches.
+    lyc_line: bool,
+    /// The dot mode 3 ended on this line, 0 until it has.
+    end: u16,
+    /// The next dot something happens on (nothing does before it, but for mode 3's drawing).
+    next: u16,
+    /// What the CPU is shut out of right now.
+    oam_r: bool,
+    oam_w: bool,
+    vram_r: bool,
+    vram_w: bool,
+    pal: bool,
+    /// WY or LCDC was written, so the window's Y comparison runs again shortly.
+    wy_due: bool,
+    /// That comparison ran on the dot before this one, which hides a match from the window.
+    wy_fresh: bool,
+    /// The window started at WX 166 on the dot before, which the interrupt line takes for HBlank.
+    wx_166: bool,
+    /// Objects of this line's scan looked at so far.
+    scanned: u8,
+    /// The last Y and X the scan read, which it goes on using while OAM is being copied to.
+    scan_y: u8,
+    scan_x: u8,
+    /// The objects found on this line, waiting for mode 3: OAM index, X, Y, and whether it is
+    /// past the ten a line can hold (only with the limit switched off).
+    found: Vec<(u8, u8, u8, bool)>,
+    /// Double speed, as the bus last said.
+    pub double: bool,
+    /// The copy into OAM, as the bus last said: what is running gets in the way of what the
+    /// picture hardware reads.
+    pub dma: Dma,
+    /// HBlank reached the point where an HBlank copy starts.
+    pub hdma_go: bool,
+    /// A copy into VRAM is running, and the address the fetcher last asked for during it.
+    pub hdma: bool,
+    pub hdma_addr: Option<u16>,
+    /// The video bank the CPU has switched in (VBK).
+    pub vram_bank: u8,
+}
+
+/// The copy into OAM (OAM DMA) as the picture hardware meets it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub(crate) struct Dma {
+    /// The byte of OAM written next, `DMA_OFF` when nothing is being copied.
+    pub dest: u8,
+    /// The address it comes from.
+    pub src: u16,
+    /// The CPU is halted, which holds the copy still.
+    pub held: bool,
+    /// The copy's step was on the dot before this one.
+    pub fresh: bool,
+    /// A Color's fetcher read video memory as the copy did, and the copy's next byte is what the
+    /// two addresses made together.
+    pub clash: Option<u16>,
+}
+
+/// `Dma::dest` with nothing being copied.
+pub(crate) const DMA_OFF: u8 = 0xA1;
+
+impl Dma {
+    pub fn on(&self) -> bool {
+        self.dest != DMA_OFF
+    }
+
+    /// Bytes are moving: past the copy's first M-cycle and not yet done.
+    pub fn moving(&self) -> bool {
+        (1..=0xA0).contains(&self.dest)
+    }
+}
+
+impl Default for Clock {
+    fn default() -> Clock {
+        Clock {
+            ly: 0,
+            cmp: 0,
+            irq_mode: 1,
+            lyc_line: false,
+            end: 0,
+            next: LINE,
+            oam_r: false,
+            oam_w: false,
+            vram_r: false,
+            vram_w: false,
+            pal: false,
+            wy_due: false,
+            wy_fresh: false,
+            wx_166: false,
+            scanned: 0,
+            scan_y: 0,
+            scan_x: 0,
+            found: Vec::new(),
+            double: false,
+            dma: Dma { dest: DMA_OFF, src: 0, held: false, fresh: false, clash: None },
+            hdma_go: false,
+            hdma: false,
+            hdma_addr: None,
+            vram_bank: 0,
+        }
+    }
+}
+
+/// Dots in a line.
+pub(crate) const LINE: u16 = 456;
+/// The dot mode 3 shows in STAT on, and the dot its pipeline starts on.
+const MODE_3: u16 = 84;
+const DRAW: u16 = 89;
+/// The same on the first line after the LCD is switched on.
+const DRAW_FIRST: u16 = 91;
+/// Neither HBlank, VBlank nor the object scan, for the interrupt line.
+const NO_MODE: u8 = 3;
 
 fn all_layers() -> u8 {
     7
@@ -186,13 +317,7 @@ impl Default for Ppu {
             stat_enable: 0,
             scy: 0,
             scx: 0,
-            // The boot ROM hands over in VBlank, 64 dots before line 0: the DMG boot
-            // turns the LCD on during the logo and its start-up file ends with the PPU
-            // at line 153, dot 392. The dot is on the M-cycle grid (a multiple of 4):
-            // Mooneye hblank_ly_scx_timing-GS needs the picture and the CPU on the same
-            // grid, and a 2-dot offset puts the HBlank interrupt a whole M-cycle out.
-            // (gbmicrotest poweron_* would rather have 394; the two suites disagree by
-            // half an M-cycle on the handover phase, and Mooneye's pinned 87/87 wins.)
+            // The boot ROM hands over in VBlank, 56 dots before line 0, on the M-cycle grid.
             ly: 153,
             lyc: 0,
             bgp: 0xFC,
@@ -200,12 +325,12 @@ impl Default for Ppu {
             obp1: 0xFF,
             wy: 0,
             wx: 0,
-            dot: 392,
+            dot: 400,
             mode: 1,
             stat_line: false,
             window_line: 0xFF,
             wy_hit: false,
-            lyc_eq: false,
+            lyc_eq: true,
             first_line: false,
             frame: blank(),
             frame_ready: false,
@@ -221,6 +346,7 @@ impl Default for Ppu {
             exact: true,
             fifo: Default::default(),
             landed: Landed::default(),
+            clock: Clock::default(),
             shade: blank_bytes(),
             source: blank_bytes(),
             obj_pal: vec![0xFF; 64],
@@ -240,43 +366,95 @@ impl Ppu {
         self.mode
     }
 
-    /// LY as the CPU reads it: it shows the next line 4 dots before that line begins (lines
-    /// 0-152; Mooneye lcdon_timing). On a Game Boy, line 153 reads as 0 in its last 4 dots:
-    /// the LY counter wraps early on the last VBlank line, so a read there sees the frame
-    /// that is about to start. The wrap is placed at the last 4 dots (not dot 430, which
-    /// gbmicrotest line_153_lyc*_stat_timing would rather have): a real ROM polling LY in
-    /// VBlank (mbc3-tester) breaks if LY reads 0 any earlier.
+    /// LY as the CPU reads it.
     pub fn ly_read(&self) -> u8 {
-        if self.on() && self.dot >= 452 && self.ly < 153 {
-            self.ly + 1
-        } else if self.on() && !self.cgb_hardware && self.ly == 153 && self.dot >= 452 {
-            0
-        } else {
-            self.ly
-        }
+        self.clock.ly
     }
 
-    /// Whether the CPU is shut out of OAM: during the OAM scan and mode 3, and from 4 dots before
-    /// a line's OAM scan begins (Mooneye lcdon_timing).
+    /// Whether the CPU is shut out of OAM and VRAM, for reads and for writes, and out of a
+    /// Color's palette memory.
     pub fn oam_blocked(&self) -> bool {
-        self.on()
-            && ((self.ly < 144 && (self.mode == 2 || self.mode == 3))
-                || (self.dot >= 452 && (self.ly < 143 || self.ly == 153)))
+        self.clock.oam_r
     }
 
-    /// Whether the CPU is shut out of VRAM: mode 3, from 4 dots before it on ordinary lines.
     pub fn vram_blocked(&self) -> bool {
-        self.on() && self.ly < 144 && (self.mode == 3 || (!self.first_line && (76..80).contains(&self.dot)))
+        self.clock.vram_r
     }
 
-    /// Writes are shut out a little differently from reads (Mooneye lcdon_write_timing): OAM
-    /// during the OAM scan but not its last 4 dots, and mode 3; VRAM only in mode 3.
     pub fn oam_write_blocked(&self) -> bool {
-        self.on() && self.ly < 144 && ((self.mode == 2 && self.dot < 76) || self.mode == 3)
+        self.clock.oam_w
     }
 
     pub fn vram_write_blocked(&self) -> bool {
-        self.on() && self.ly < 144 && self.mode == 3
+        self.clock.vram_w
+    }
+
+    pub fn palettes_blocked(&self) -> bool {
+        self.clock.pal
+    }
+
+    /// The dot on which a line gives way to the next one's object scan.
+    pub fn at_line_start(&self) -> bool {
+        self.on() && self.ly < 144 && self.dot == 4 && !self.first_line
+    }
+
+    /// Puts the line's state machine where a state from before it was saved had the picture. The
+    /// dots were counted from the object scan's start then, eight later than they are now, and
+    /// the rest of the line is worked out from there.
+    pub fn adopt_old_state(&mut self) {
+        let (mode, eq) = (self.mode, self.lyc_eq);
+        self.clock = Clock::default();
+        if !self.on() {
+            self.clock.next = LINE;
+            return;
+        }
+        self.fifo.active = false;
+        self.dot += 8;
+        if self.dot >= LINE {
+            self.dot -= LINE;
+            self.ly = if self.ly == 153 { 0 } else { self.ly + 1 };
+        }
+        let dot = self.dot;
+        let c = &mut self.clock;
+        c.ly = if self.ly == 153 && dot >= 8 { 0 } else { self.ly };
+        c.cmp = i16::from(c.ly);
+        c.lyc_line = eq;
+        c.irq_mode = if self.ly >= 144 { 1 } else { NO_MODE };
+        // A line under way goes on from its HBlank: its picture is already drawn.
+        c.next = LINE;
+        if self.ly < 144 && dot < DRAW {
+            c.next = if dot < 80 { 80 } else { DRAW };
+            (c.oam_r, c.oam_w) = (mode >= 2, mode >= 2);
+        } else if self.ly < 144 {
+            c.end = self.hblank_at.clamp(DRAW, LINE - 8);
+            c.next = c.end + 1;
+            if dot >= c.next {
+                c.next = LINE;
+                c.irq_mode = 0;
+            } else {
+                (c.oam_r, c.oam_w, c.vram_r, c.vram_w) = (true, true, true, true);
+            }
+        } else if self.ly == 144 && dot < 5 {
+            c.next = 5;
+        }
+    }
+
+    /// Where the picture is as the start-up code hands over, in the VBlank line `ly`.
+    pub fn hand_over(&mut self, ly: u8, dot: u16) {
+        (self.ly, self.dot, self.mode) = (ly, dot, 1);
+        self.clock.ly = if ly == 153 { 0 } else { ly };
+        self.clock.cmp = i16::from(self.clock.ly);
+        self.lyc_eq = self.clock.ly == self.lyc;
+        self.clock.lyc_line = self.lyc_eq;
+    }
+
+    /// The row of OAM the object scan is reading on a Game Boy, for the OAM corruption bug: 0 as
+    /// a line begins, then the pair after the one whose objects were just looked at.
+    pub fn scan_row(&self) -> Option<usize> {
+        if !self.on() || self.ly >= 144 || self.first_line || self.dot > MODE_3 {
+            return None;
+        }
+        if self.dot <= 6 { Some(0) } else { Some(usize::from((self.dot - 7) / 4) + 1) }
     }
 
     /// One 16-bit word of an OAM row (OAM uses a 16-bit data bus, so the bug works in words).
@@ -333,162 +511,238 @@ impl Ppu {
     }
 
     pub fn read_stat(&self) -> u8 {
-        let coinc = if self.lyc_eq { 4 } else { 0 };
-        // During line 153's last 4 dots the mode reads 0 (the frame is about to wrap to
-        // line 0, whose first dots read HBlank before the OAM scan starts; gbmicrotest
-        // poweron_stat_006).
-        let mode = if self.on() {
-            if self.ly == 153 && self.dot >= 452 { 0 } else { self.mode }
-        } else {
-            0
-        };
-        0x80 | self.stat_enable | coinc | mode
+        0x80 | self.stat_enable | if self.lyc_eq { 4 } else { 0 } | if self.on() { self.mode } else { 0 }
     }
 
-    pub fn write_lyc(&mut self, v: u8) -> bool {
-        self.lyc = v;
-        if self.on() {
-            self.lyc_eq = self.ly == self.lyc;
-        }
-        self.restat()
+    /// Color hardware from revision D on, or an Advance.
+    fn rev_d(&self) -> bool {
+        self.cgb_hardware && self.cgb_rev != CgbRev::C
     }
 
-    /// Re-evaluates the STAT interrupt line after a register write; true on a rising edge (the
-    /// interrupt is requested in the same M-cycle as the write).
+    /// The STAT interrupt line after anything it looks at has changed; true when it rises, which
+    /// is what asks for the interrupt.
     pub fn restat(&mut self) -> bool {
         if !self.on() {
             return false;
         }
-        let line = self.stat_condition();
-        let rise = line && !self.stat_line;
-        self.stat_line = line;
-        rise
+        if self.clock.dma.on() && self.mode == 2 {
+            self.mode = 0;
+        }
+        // While LY changes the comparison matches nothing. A Color from revision D, and any in
+        // double speed, leaves STAT's bit as it was; the others clear it, but the interrupt line
+        // still sees the last answer.
+        if self.clock.cmp >= 0 || !(self.rev_d() || self.clock.double) {
+            self.lyc_eq = self.clock.cmp == i16::from(self.lyc);
+            if self.clock.cmp >= 0 {
+                self.clock.lyc_line = self.lyc_eq;
+            }
+        }
+        let was = self.stat_line;
+        self.stat_line = self.asked_by_mode() || (self.stat_enable & 0x40 != 0 && self.clock.lyc_line);
+        self.stat_line && !was
+    }
+
+    /// Whether a STAT interrupt asked for on this dot outlives a CPU write to IF on the same one:
+    /// LY=LYC and the first line's mode 2 ask a moment later in the dot than the others. (In
+    /// double speed the comparison with 153 does not.)
+    pub fn asked_late(&self) -> bool {
+        if self.asked_by_mode() {
+            self.clock.irq_mode == 2 && self.ly == 0
+        } else {
+            !(self.clock.double && self.clock.cmp == 153)
+        }
+    }
+
+    fn asked_by_mode(&self) -> bool {
+        match self.clock.irq_mode {
+            0 => self.stat_enable & 0x08 != 0,
+            1 => self.stat_enable & 0x10 != 0,
+            2 => self.stat_enable & 0x20 != 0,
+            _ => false,
+        }
+    }
+
+    /// LYC written. On a Color the line's own comparison is under way for a few dots around each
+    /// change of LY and takes the new value by itself, and line 153, whose LY becomes 0 partway,
+    /// is compared both ways.
+    pub fn write_lyc(&mut self, v: u8) -> bool {
+        let mut rise = false;
+        let dot = self.dot;
+        if self.cgb_hardware && self.on() && self.ly == 153 && (13..=24).contains(&dot) {
+            self.clock.cmp = 153;
+            rise |= self.restat();
+            self.clock.cmp = 0;
+        }
+        self.lyc = v;
+        if self.cgb_hardware && self.on() {
+            if self.ly == 153 {
+                let (early, late) = if self.rev_d() { (5, 12) } else { (7, 12) };
+                if (early..=late).contains(&dot) {
+                    return rise;
+                }
+                if (3..early).contains(&dot) {
+                    self.clock.cmp = 153;
+                    rise |= self.restat();
+                    self.clock.cmp = -1;
+                    return rise;
+                }
+            } else if (1..=2).contains(&dot) && !self.first_line {
+                return rise;
+            }
+        }
+        rise | self.restat()
     }
 
     /// Writes STAT. Returns true when the write itself raises the LCD interrupt.
-    /// A nonzero write re-evaluates the enables: enabling a source whose condition is
-    /// already true raises the interrupt at once (the LYC case in Mooneye
-    /// stat_lyc_onoff). Writing $00 pulses the line whenever the picture is in OAM
-    /// scan, HBlank, VBlank, or LY=LYC (Pan Docs, "LCD STAT interrupt" glitch;
-    /// gbmicrotest stat_write_glitch_*).
     pub fn write_stat(&mut self, v: u8) -> bool {
         self.stat_enable = v & 0x78;
-        if v == 0 {
-            let glitch = self.on() && (self.mode != 3 || self.lyc_eq);
-            if glitch {
-                self.stat_line = true;
-            } else {
-                self.stat_line = self.stat_condition();
-            }
-            return glitch;
+        if self.clock.double && self.on() && self.ly < 144 && self.dot == 6 && !self.first_line && v & 0x20 != 0 {
+            // In double speed the object scan's interrupt is still there two dots on.
+            self.clock.irq_mode = 2;
+            let rise = self.restat();
+            self.clock.irq_mode = NO_MODE;
+            return rise;
         }
         self.restat()
+    }
+
+    /// The M-cycle of a STAT write on a Game Boy has every enable on for a dot. The scan's own is
+    /// left out on the dot HBlank gives way to it, when HBlank's is already on.
+    pub fn stat_glitch(&self) -> u8 {
+        if self.ly < 144 && self.dot == 4 && self.stat_enable & 0x28 == 0x08 { !0x20 } else { 0xFF }
     }
 
     pub fn write_lcdc(&mut self, v: u8) -> bool {
         let was = self.on();
+        self.scan();
         self.lcdc = v;
+        self.clock.wy_due = true;
         if was && !self.on() {
             self.fifo.active = false;
+            // An HBlank copy waiting for its HBlank gets it as the picture stops.
+            self.clock.hdma_go |= self.mode != 0;
+            self.clock.next = LINE;
             self.ly = 0;
             self.dot = 0;
             self.mode = 0;
+            self.wy_hit = false;
+            self.first_line = false;
+            let c = &mut self.clock;
+            (c.ly, c.cmp) = (0, 0);
+            (c.oam_r, c.oam_w, c.vram_r, c.vram_w, c.pal) = (false, false, false, false, false);
         } else if !was && self.on() {
+            // The first line is eight dots short and has no object scan: it goes from HBlank's
+            // mode straight to mode 3, which is a little late, and asks for no interrupt.
             self.ly = 0;
-            let old_lyc_eq = self.lyc_eq;
-            self.lyc_eq = self.lyc == 0;
             self.first_line = true;
-            self.dot = 0;
-            self.mode = 0; // and has no OAM scan
+            self.dot = 8;
+            self.mode = 0;
             self.window_line = 0xFF;
             self.wy_hit = false;
+            self.fifo.win_carry = false;
             self.skip_frame = true;
-            // The LCD comes on in mode 0, which would raise a HBlank STAT interrupt at
-            // once if the line were left low: take the line to its new level without a
-            // mode edge, so the first mode interrupt is the first real HBlank, a line
-            // later (gbmicrotest int_hblank_*). The LYC source is different: LY==LYC
-            // becomes true when the LCD comes on, so that interrupt fires here — but
-            // only on a false-to-true change, since a comparison that was already true
-            // (LY=$90 vs LYC=$90, then LY=0 vs LYC=0) is no edge (Mooneye
-            // stat_lyc_onoff round 2). The OAM tests still see mode 0 (unlocked).
-            let lyc_fire = self.stat_enable & 0x40 != 0 && self.lyc_eq && !old_lyc_eq;
-            self.stat_line = self.stat_condition();
-            return lyc_fire;
+            let c = &mut self.clock;
+            c.found.clear();
+            (c.ly, c.cmp, c.irq_mode, c.end, c.next) = (0, 0, NO_MODE, 0, MODE_3);
+            return self.restat();
         }
-        self.restat()
+        false
     }
 
     /// The window's Y comparison. The match is sticky for the rest of the frame, but it is only
     /// made while LCDC bit 5 has the window switched on, so a game that switches the window on
-    /// after the line WY names has gone by gets no window until the next frame.
-    ///
-    /// The hardware runs the comparison at the start of mode 2 and again whenever WY or LCDC is
-    /// written. Running it on every dot instead comes to the same thing - neither register can
-    /// change without a write, and LY only changes at the line boundary - and costs no state.
+    /// after the line WY names has gone by gets no window until the next frame. It runs as a line
+    /// begins and again shortly after WY or LCDC is written.
     fn wy_check(&mut self) {
-        if self.lcdc & 0x20 != 0 && self.ly == self.wy {
+        let line = if self.cgb_hardware && !self.clock.double { i16::from(self.ly) } else { self.clock.cmp & 0xFF };
+        if self.lcdc & 0x20 != 0 && i16::from(self.wy) == line {
             self.wy_hit = true;
         }
     }
 
-    fn stat_condition(&self) -> bool {
-        let e = self.stat_enable;
-        (e & 0x40 != 0 && self.lyc_eq)
-            || (e & 0x08 != 0 && (self.mode == 0 || (self.ly < 144 && self.dot + 4 >= self.hblank_at && self.mode == 3)))
-            || (e & 0x10 != 0 && self.mode == 1)
-            || (e & 0x20 != 0 && (self.mode == 2 || self.oam_irq_early() || (self.ly == 144 && self.dot < 4)))
+    pub fn write_wy(&mut self, v: u8) {
+        self.wy = v;
+        self.clock.wy_due = true;
     }
 
-    /// The mode 2 STAT interrupt is raised one M-cycle before mode 2 shows in STAT, which is the
-    /// M-cycle before the line it belongs to begins (so `dot >= 452` of the line before it).
-    ///
-    /// Line 144 has no mode 2, and its interrupt is where the two consoles part. A Color raises
-    /// it one M-cycle early like every other line's, so it arrives one M-cycle BEFORE VBlank; a
-    /// Game Boy holds that one back to the start of line 144, where it lands together with
-    /// VBlank. That is the whole of the difference between Mooneye's vblank_stat_intr-GS (passes
-    /// on DMG, MGB, SGB, SGB2) and vblank_stat_intr-C (passes on CGB, AGB, AGS); the Game Boy's
-    /// late raise is the `ly == 144 && dot < 4` term in `stat_condition`, which on a Color only
-    /// holds the line up that the early raise has already put high.
-    fn oam_irq_early(&self) -> bool {
-        self.dot >= 452 && self.ly < if self.cgb_hardware { 144 } else { 143 }
+    /// The copy into OAM is about to change, or OAM is: what the scan has read so far, it has.
+    pub fn before_oam_changes(&mut self) {
+        self.scan();
     }
 
-    /// Mode 3's length: 172 dots, plus the SCX fine scroll, plus each sprite on the line
-    /// (6 dots, more while the background tile under it is still being fetched; Pan Docs).
-    /// Measured against the exact drawer's own dot count, which is the same number in whole
-    /// M-cycles for every sprite layout (`the_object_stalls_are_mode_3s_length`).
-    fn mode3_length(&self) -> u16 {
-        let base = 172 + u16::from(self.scx & 7);
-        // The window, when it is drawn on this line, restarts the fetcher for its first
-        // tile: 6 dots, which like the rest shows in STAT rounded down to whole M-cycles
-        // (gbmicrotest win*_a: without it mode 3 ends one M-cycle early with the window on).
-        let win = if self.lcdc & 0x20 != 0 && self.wy_hit && self.wx <= 166 { 6 } else { 0 };
-        let mut len = 0u16;
-        // A DMG skips the object fetch altogether while LCDC bit 1 is clear, so it costs nothing.
-        // A Color runs the fetch anyway and only drops the pixel as it leaves the FIFO, so the
-        // dots are still spent and mode 3 is still longer.
-        if self.lcdc & 0x02 == 0 && !self.cgb {
-            // The base stays unrounded here (gbmicrotest hblank_int_scx*: the HBlank
-            // STAT interrupt lands one M-cycle late if the fine-scroll dots are rounded
-            // away); only the window restart is rounded, to whole M-cycles.
-            return base + (win & !3);
+    /// The copy into OAM is over during the object scan, whose mode shows again.
+    pub fn dma_over_in_scan(&mut self) -> bool {
+        if self.on() && self.ly < 144 && !self.first_line && (5..=MODE_3).contains(&self.dot) {
+            self.mode |= 2;
+            return self.restat();
         }
-        let height: i16 = if self.lcdc & 0x04 != 0 { 16 } else { 8 };
-        let mut xs: Vec<u8> = Vec::with_capacity(10);
-        for i in 0..40 {
-            let y = i16::from(self.oam[i * 4]) - 16;
-            let line = i16::from(self.ly);
-            if line >= y && line < y + height {
-                xs.push(self.oam[i * 4 + 1]);
-                if xs.len() == 10 {
-                    break;
-                }
+        false
+    }
+
+    /// A byte of OAM as the picture hardware gets it: while a copy is moving, the copy's own.
+    fn oam_bus(&self, at: u8) -> u8 {
+        let dma = self.clock.dma;
+        if dma.moving() && dma.dest != 0xA0 {
+            return self.oam[usize::from((dma.dest & !1) | (at & 1))];
+        }
+        self.oam[usize::from(at)]
+    }
+
+    /// The object scan, brought up to this dot: an object every two dots from dot 4 (a Color) or
+    /// 6 (a Game Boy). Nothing can tell it is not done object by object, as long as it is up to
+    /// date before anything it reads changes.
+    fn scan(&mut self) {
+        self.scan_to(self.dot);
+    }
+
+    fn scan_to(&mut self, dot: u16) {
+        if !self.on() || self.ly >= 144 || self.first_line || self.dot < 5 {
+            return;
+        }
+        let from = if self.cgb_hardware { 4 } else { 6 };
+        let upto = ((dot + 1).saturating_sub(from) / 2).min(40) as u8;
+        let tall = self.lcdc & 0x04 != 0;
+        let limit = if self.no_sprite_limit { 40 } else { 10 };
+        while self.clock.scanned < upto {
+            let i = self.clock.scanned;
+            self.clock.scanned += 1;
+            let dma = self.clock.dma;
+            if !dma.on() || dma.held {
+                self.clock.scan_y = self.oam_bus(i * 4);
+                self.clock.scan_x = self.oam_bus(i * 4 + 1);
+            }
+            // A copy held still by HALT keeps the scan out altogether, but for a CGB E's.
+            if dma.on() && dma.held && self.cgb_rev != CgbRev::E {
+                continue;
+            }
+            let (x, y) = (self.clock.scan_x, self.clock.scan_y);
+            let row = i16::from(self.ly) + 16 - i16::from(y);
+            if self.clock.found.len() < limit && row >= 0 && row < if tall { 16 } else { 8 } {
+                // Reverse sorted by X, so the object the LCD reaches next is at the end; among
+                // objects sharing an X the lower OAM index is fetched first, and so wins on a DMG.
+                let at = self.clock.found.iter().position(|o| o.1 <= x).unwrap_or(self.clock.found.len());
+                let extra = self.clock.found.len() >= 10;
+                self.clock.found.insert(at, (i, x, y, extra));
             }
         }
-        xs.sort_unstable();
+    }
+
+    /// How many dots the pipeline takes over this line, for the Standard drawer, which has none:
+    /// the exact drawer's own count for a line nothing is written during (`the_object_stalls_are_
+    /// mode_3s_length`). 167 dots, plus SCX's fine scroll, the window's restart and the objects.
+    fn mode3_length(&self) -> u16 {
+        let mut len = 167 + u16::from(self.scx & 7);
+        if self.lcdc & 0x20 != 0 && self.wy_hit && self.wx <= 166 {
+            len += 6;
+        }
+        // A DMG skips the object fetch altogether while LCDC bit 1 is clear, so it costs nothing.
+        // A Color runs the fetch anyway and only drops the pixel as it leaves the FIFO.
+        if self.lcdc & 0x02 == 0 && !self.cgb_hardware && !self.cgb {
+            return len;
+        }
         let mut paid_tile: Option<u16> = None;
-        for x in xs {
-            if x >= 168 {
+        for &(_, x, _, extra) in self.clock.found.iter().rev() {
+            if x >= 168 || extra {
                 continue;
             }
             // An object at X=0 is fetched before the line's fine-scroll discard has run, because
@@ -502,86 +756,300 @@ impl Ppu {
             }
             len += 6;
         }
-        // The object penalty shows in STAT in whole M-cycles (Mooneye intr_2_mode0_timing_sprites:
-        // every case fits 6 per object plus the BG-fetch wait, rounded down to 4 dots). The
-        // fine-scroll penalty (SCX low bits) is the same: STAT only sees whole M-cycles, so the
-        // total is rounded down to 4 dots here too (gbmicrotest hblank_int_scx1-7: without the
-        // rounding the HBlank STAT interrupt lands one M-cycle late for every nonzero SCX).
-        (base + (len & !3) + win) & !3
+        len
+    }
+
+    /// `n` dots with nothing landing in between.
+    #[inline]
+    pub fn run(&mut self, n: u16) -> PpuIrq {
+        let to = self.dot + n;
+        if !self.fifo.active && self.lcdc & 0x80 != 0 && to <= self.clock.next && to < LINE && !self.clock.wy_due {
+            self.dot = to;
+            self.landed.wx_fresh = false;
+            self.landed.tile_sel_glitch = false;
+            self.clock.dma.fresh = false;
+            return PpuIrq { vblank: false, stat: false };
+        }
+        let mut irq = PpuIrq { vblank: false, stat: false };
+        for _ in 0..n {
+            let i = self.tick();
+            irq.vblank |= i.vblank;
+            irq.stat |= i.stat;
+        }
+        irq
     }
 
     /// One dot.
     pub fn tick(&mut self) -> PpuIrq {
         let mut irq = PpuIrq { vblank: false, stat: false };
-        if !self.on() {
-            self.landed.wx_fresh = false;
-            self.landed.tile_sel_glitch = false;
-            return irq;
-        }
-        self.dot += 1;
-        if self.dot == 456 {
-            self.fifo_force_end();
-            self.dot = 0;
-            self.first_line = false;
-            self.ly += 1;
-            if self.ly == 154 {
-                self.ly = 0;
-                self.window_line = 0xFF;
-                self.wy_hit = false;
+        if self.lcdc & 0x80 != 0 {
+            if self.dot == self.clock.next {
+                self.event(&mut irq);
             }
-        }
-        // The window's Y comparison: at the start of mode 2 and on every write to WY or LCDC,
-        // which comes to every dot (see `wy_check`).
-        self.wy_check();
-        if self.ly < 144 {
-            match self.dot {
-                0 => self.mode = 2,
-                d @ 80 => {
-                    self.mode = 3;
-                    self.hblank_at = d + self.mode3_length();
-                    // A skipped frame draws nothing either way; the per-line drawer keeps the
-                    // window's line count right for the frames after it.
-                    if self.exact && !self.no_render {
-                        self.fifo_start();
-                    } else {
-                        self.render_line();
-                    }
+            if self.fifo.active {
+                if std::mem::take(&mut self.clock.wx_166) {
+                    self.clock.irq_mode = 0;
+                    irq.stat |= self.restat();
                 }
-                d if d == self.hblank_at && self.mode == 3 => self.mode = 0,
-                _ => {}
+                self.fifo_dot();
+                self.clock.wy_fresh = false;
+                if !self.fifo.active {
+                    self.mode_3_over();
+                }
             }
-        } else if self.ly == 144 && self.dot == 0 {
-            self.fifo_force_end();
-            self.mode = 1;
-            irq.vblank = true;
-            if self.skip_frame {
-                self.skip_frame = false;
-                self.frame.iter_mut().for_each(|p| *p = 0x00FF_FFFF);
+            self.dot += 1;
+            if self.clock.wy_due {
+                self.wy_due();
             }
-            self.frame_ready = true;
-        }
-        if self.fifo.active {
-            self.fifo_dot();
+            if self.dot == LINE {
+                self.next_line(&mut irq);
+            }
         }
         // A write's one-dot effects last for the dot after it lands, and no longer.
         self.landed.wx_fresh = false;
         self.landed.tile_sel_glitch = false;
-        // While LY ticks over (the last 4 dots of a line) the comparison reads false.
-        // The comparison uses the LY the CPU would read, so on a Game Boy it is true
-        // through line 153's tail, where LY already reads 0 (see `ly_read`).
-        let eff_ly = self.ly_read();
-        self.lyc_eq = !(self.dot >= 452 && self.ly < 153) && eff_ly == self.lyc;
-        let line = self.stat_condition();
-        if line && !self.stat_line {
-            irq.stat = true;
-        }
-        self.stat_line = line;
+        self.clock.dma.fresh = false;
         irq
+    }
+
+    /// The window's comparison after a write to WY or LCDC, on the dot of the M-cycle it falls on.
+    fn wy_due(&mut self) {
+        let at = if self.clock.double { 1 } else if self.cgb_hardware { 0 } else { 2 };
+        if self.wy_hit {
+            self.clock.wy_due = false;
+        } else if self.dot & 3 == at {
+            self.clock.wy_due = false;
+            self.wy_check();
+            self.clock.wy_fresh = self.fifo.active && self.cgb_hardware && !self.clock.double;
+        }
+    }
+
+    fn next_line(&mut self, irq: &mut PpuIrq) {
+        self.dot = 0;
+        self.first_line = false;
+        if self.fifo.active {
+            // The line ran out before its pixels did.
+            self.fifo_finish();
+            self.mode = 0;
+            self.clock.irq_mode = 0;
+            irq.stat |= self.restat();
+        }
+        self.ly += 1;
+        self.clock.end = 0;
+        self.clock.next = 0;
+        if self.ly == 144 {
+            self.window_line = 0xFF;
+        }
+        if self.ly == 154 {
+            self.ly = 0;
+            self.wy_hit = false;
+        }
+    }
+
+    /// The last pixel is out. STAT shows it on this dot (on the next one in double speed), and
+    /// the interrupt line sees it a dot later.
+    fn mode_3_over(&mut self) {
+        self.clock.end = self.dot;
+        self.clock.next = self.dot + 1;
+        if !self.clock.double {
+            self.mode = 0;
+            self.clock.irq_mode = 0;
+            self.clock.oam_r = self.rev_d();
+            (self.clock.oam_w, self.clock.vram_r, self.clock.vram_w) = (false, false, false);
+        }
+    }
+
+    /// What happens on this dot of the line, and when the next thing does.
+    fn event(&mut self, irq: &mut PpuIrq) {
+        let dot = self.dot;
+        let (colour, double) = (self.cgb_hardware, self.clock.double);
+        if self.ly < 144 {
+            let c = &mut self.clock;
+            if c.end != 0 {
+                match dot - c.end {
+                    1 => {
+                        self.mode = 0;
+                        c.irq_mode = 0;
+                        (c.oam_r, c.oam_w, c.vram_r, c.vram_w) = (false, false, false, false);
+                        c.next = c.end + 3;
+                        irq.stat |= self.restat();
+                    }
+                    3 => {
+                        c.pal = colour && !double;
+                        c.hdma_go = true;
+                        c.next = c.end + 5;
+                    }
+                    _ => {
+                        c.pal = false;
+                        c.next = LINE;
+                    }
+                }
+                if self.clock.next >= LINE {
+                    self.clock.pal = false;
+                    self.clock.next = LINE;
+                }
+                return;
+            }
+            match dot {
+                0 => {
+                    c.oam_w = colour && !double;
+                    c.next = 2;
+                    // The object scan's interrupt is on its way: a STAT write now can already
+                    // raise it.
+                    if self.ly != 0 {
+                        c.irq_mode = 2;
+                    }
+                    self.wy_check();
+                }
+                2 => {
+                    c.oam_w = colour;
+                    c.next = 3;
+                }
+                3 => {
+                    c.ly = self.ly;
+                    c.next = 4;
+                    c.oam_r = !double || (colour && self.cgb_rev != CgbRev::C);
+                    c.cmp = if self.ly == 0 { 0 } else { -1 };
+                    if self.ly != 0 {
+                        c.irq_mode = 2;
+                    }
+                    if self.ly != 0 || !colour {
+                        self.mode = 0;
+                    }
+                    irq.stat |= self.restat();
+                }
+                4 => {
+                    (c.oam_r, c.oam_w) = (true, true);
+                    c.irq_mode = 2;
+                    c.cmp = i16::from(self.ly);
+                    c.next = 80;
+                    c.scanned = 0;
+                    c.found.clear();
+                    self.mode = 2;
+                    self.wy_check();
+                    irq.stat |= self.restat();
+                    self.clock.irq_mode = NO_MODE;
+                    irq.stat |= self.restat();
+                }
+                80 => {
+                    (c.vram_r, c.vram_w, c.oam_w) = (!colour, false, colour);
+                    c.next = MODE_3;
+                }
+                MODE_3 if self.first_line => {
+                    c.oam_w = true;
+                    c.next = 86;
+                    irq.stat |= self.restat();
+                }
+                MODE_3 => {
+                    self.scan_to(MODE_3 + 1);
+                    self.mode = 3;
+                    let c = &mut self.clock;
+                    c.irq_mode = NO_MODE;
+                    (c.oam_r, c.oam_w, c.vram_r, c.vram_w) = (true, true, true, true);
+                    c.next = 87;
+                    irq.stat |= self.restat();
+                }
+                86 => {
+                    self.mode = 3;
+                    c.irq_mode = NO_MODE;
+                    (c.oam_r, c.oam_w) = (true, true);
+                    c.vram_r = !colour || double;
+                    c.vram_w = c.vram_r;
+                    c.next = 88;
+                    irq.stat |= self.restat();
+                }
+                87 | 88 => {
+                    c.pal = colour;
+                    c.next = if self.first_line { DRAW_FIRST } else { DRAW };
+                }
+                DRAW | DRAW_FIRST => {
+                    (c.vram_r, c.vram_w) = (true, true);
+                    c.next = LINE;
+                    if self.exact {
+                        self.fifo_start();
+                    } else {
+                        let end = dot + self.mode3_length();
+                        self.clock.next = end;
+                        self.render_line();
+                    }
+                }
+                // The Standard drawer's mode 3 is over.
+                _ => self.mode_3_over(),
+            }
+            return;
+        }
+        let c = &mut self.clock;
+        if self.ly < 153 {
+            match dot {
+                0 => {
+                    c.cmp = -1;
+                    c.next = 2;
+                    irq.stat |= self.restat();
+                }
+                2 => {
+                    c.ly = self.ly;
+                    c.next = 4;
+                    irq.stat |= self.ly == 144 && !self.stat_line && self.stat_enable & 0x20 != 0;
+                }
+                4 => {
+                    c.cmp = i16::from(self.ly);
+                    c.next = if self.ly == 144 { 5 } else { LINE };
+                    irq.stat |= self.restat();
+                }
+                _ => {
+                    c.irq_mode = 1;
+                    c.next = LINE;
+                    self.mode = 1;
+                    irq.vblank = true;
+                    irq.stat |= !self.stat_line && self.stat_enable & 0x20 != 0;
+                    irq.stat |= self.restat();
+                    if self.skip_frame {
+                        self.skip_frame = false;
+                        self.frame.iter_mut().for_each(|p| *p = 0x00FF_FFFF);
+                    }
+                    self.frame_ready = true;
+                }
+            }
+            return;
+        }
+        // Line 153, whose LY reads 153 for a moment and 0 for the rest of it.
+        let newer = colour && self.cgb_rev != CgbRev::C;
+        match dot {
+            0 => {
+                c.cmp = -1;
+                c.next = 2;
+            }
+            2 => {
+                c.ly = 153;
+                c.next = if newer { 4 } else { 6 };
+                return;
+            }
+            4 | 6 => {
+                if !newer && !double {
+                    c.ly = 0;
+                }
+                c.cmp = 153;
+                c.next = 8;
+            }
+            8 => {
+                c.ly = 0;
+                c.cmp = if newer || double { 153 } else { -1 };
+                c.next = 12;
+            }
+            _ => {
+                c.cmp = 0;
+                c.next = LINE;
+            }
+        }
+        irq.stat |= self.restat();
     }
 
     /// BCPD/OCPD reads and writes, with the auto-increment of BCPS/OCPS.
     pub fn read_pal(&self, obj: bool) -> u8 {
         let (spec, pal) = if obj { (self.ocps, &self.obj_pal) } else { (self.bcps, &self.bg_pal) };
+        if self.clock.pal {
+            return 0xFF;
+        }
         pal[(spec & 0x3F) as usize]
     }
 
@@ -591,7 +1059,9 @@ impl Ppu {
         } else {
             (&mut self.bcps, &mut self.bg_pal)
         };
-        pal[(*spec & 0x3F) as usize] = v;
+        if !self.clock.pal {
+            pal[(*spec & 0x3F) as usize] = v;
+        }
         if *spec & 0x80 != 0 {
             *spec = 0x80 | ((*spec + 1) & 0x3F);
         }
@@ -850,7 +1320,7 @@ mod tests {
             p.tick();
         }
         assert!(!p.wy_hit, "switched on at line 20, so this frame gets no window");
-        while !(p.ly == 5 && p.dot > 0) {
+        while !(p.ly == 5 && p.dot > 8) {
             p.tick();
         }
         assert!(p.wy_hit, "the next frame reaches line 5 with the window on");
@@ -868,8 +1338,10 @@ mod tests {
             p.tick();
         }
         assert!(!p.wy_hit);
-        p.lcdc |= 0x20;
-        p.tick();
+        p.write_lcdc(p.lcdc | 0x20);
+        for _ in 0..4 {
+            p.tick();
+        }
         assert!(p.wy_hit, "a write to LCDC runs the comparison again");
     }
 
@@ -908,14 +1380,19 @@ mod tests {
         assert!(p.frame[W..W * 2].iter().all(|c| *c == SHADES[3]), "line 1 is all window");
     }
 
-    /// Runs line 0 on the exact drawer with the given objects (OAM Y, X) and returns the dot the
-    /// drawer handed the LCD its last pixel on together with the dot `mode3_length` puts mode 0
-    /// at. Both are measured from the same line, so the difference between two runs is the cost
-    /// of what changed between them.
+    /// The dot mode 3 ends on with the given objects (OAM Y, X), on the exact drawer, which ends
+    /// it as the LCD takes its last pixel, and on the Standard one, which works it out
+    /// (`mode3_length`). The difference between two runs is the cost of what changed between them.
     fn mode3_dots(objs: &[(u8, u8)], scx: u8, tall: bool, cgb: bool, obj_en: bool) -> (u16, u16) {
+        (mode3_end(true, objs, scx, tall, cgb, obj_en), mode3_end(false, objs, scx, tall, cgb, obj_en))
+    }
+
+    /// The dot line 1's mode 3 gives way to HBlank on.
+    fn mode3_end(exact: bool, objs: &[(u8, u8)], scx: u8, tall: bool, cgb: bool, obj_en: bool) -> u16 {
         let mut p = Ppu {
-            exact: true,
+            exact,
             cgb,
+            cgb_hardware: cgb,
             // LCD on, tile data $8000, background on, plus the objects under test.
             lcdc: 0x80 | 0x10 | 0x01 | u8::from(obj_en) << 1 | u8::from(tall) << 2,
             scx,
@@ -925,15 +1402,13 @@ mod tests {
             p.oam[i * 4] = *y;
             p.oam[i * 4 + 1] = *x;
         }
-        while !p.fifo.active {
+        while p.mode != 3 || p.ly != 1 {
             p.tick();
         }
-        let (hblank_at, mut end) = (p.hblank_at, 0);
-        while p.fifo.active && p.dot < 455 {
+        while p.mode == 3 {
             p.tick();
-            end = p.dot;
         }
-        (end, hblank_at)
+        p.dot
     }
 
     /// Sprite layouts to measure: one object at every X, pairs that share a tile and pairs that
@@ -953,11 +1428,9 @@ mod tests {
         out
     }
 
-    /// Mode 3 ends on the exact drawer where STAT says it does, for every sprite layout: an
-    /// object's stall IS mode 3's extra length, not a number worked out beside it. Both drawers
-    /// take their STAT and HBlank timing from `mode3_length`, so this is what stops the picture
-    /// and the timing the CPU can see from drifting apart. The drawer counts single dots and
-    /// STAT shows whole M-cycles, which is the only difference allowed here.
+    /// Mode 3 ends on the same dot whichever drawer is in use, for every sprite layout: the
+    /// Standard drawer has no pipeline to wait for, so its length is worked out
+    /// (`mode3_length`), and this is what stops the two from drifting apart.
     #[test]
     fn the_object_stalls_are_mode_3s_length() {
         // A DMG, a Color, a Color with objects switched off (which still fetches them), and
@@ -968,12 +1441,12 @@ mod tests {
                 for objs in object_layouts() {
                     let (end, hb) = mode3_dots(&objs, scx, tall, cgb, obj_en);
                     assert_eq!(
-                        (end - base_end) & !3,
-                        hb - base_hb,
-                        "cgb {cgb} objects on {obj_en} tall {tall} scx {scx}: the drawer took \
-                         {} dots over the objects {objs:?} and STAT allowed {}",
-                        end - base_end,
-                        hb - base_hb
+                        (base_end, end),
+                        (base_hb, hb),
+                        "cgb {cgb} objects on {obj_en} tall {tall} scx {scx}: the exact \
+                         drawer took {} dots over the objects {objs:?} and the Standard one {}",
+                        i32::from(end) - i32::from(base_end),
+                        i32::from(hb) - i32::from(base_hb)
                     );
                 }
             }
@@ -989,7 +1462,7 @@ mod tests {
             let (base_end, base_hb) = mode3_dots(&[], scx, false, false, true);
             let (end, hb) = mode3_dots(&[(16, 0)], scx, false, false, true);
             assert_eq!(end - base_end, 11, "scx {scx}: five dots of tile fetch, six of object");
-            assert_eq!(hb - base_hb, 8, "scx {scx}: the same, in the whole M-cycles STAT shows");
+            assert_eq!(hb - base_hb, 11, "scx {scx}: the same with no pipeline to run");
         }
     }
 
@@ -1004,9 +1477,9 @@ mod tests {
             (end - base_end, hb - base_hb)
         };
         assert_eq!(cost(true, false), cost(true, true), "a Color fetches the object either way");
-        assert_eq!(cost(true, false), (11, 8), "and mode 3 is eleven dots longer for it");
+        assert_eq!(cost(true, false), (11, 11), "and mode 3 is eleven dots longer for it");
         assert_eq!(cost(false, false), (0, 0), "a DMG skips the fetch, so it costs nothing");
-        assert_eq!(cost(false, true), (11, 8));
+        assert_eq!(cost(false, true), (11, 11));
     }
 
     /// WX 167 never starts the window at all: it would need a position of 161.
@@ -1020,67 +1493,33 @@ mod tests {
         assert!(p.frame[..W * 3].iter().all(|c| *c == SHADES[1]), "every line is background");
     }
 
-    /// Runs line 143 in whole M-cycles, four dots at a time with the two interrupts OR-ed
-    /// together, which is exactly how `Bus::tick` hands them to the CPU. Returns the M-cycle of
-    /// the line that asks for the mode 2 STAT interrupt and the one that asks for VBlank, both
-    /// counted from the start of line 143. Mode 2 is the only STAT source switched on, and the
-    /// line is already high as line 143 begins, so the first rise seen is line 144's.
-    fn line_144_interrupt_m_cycles(cgb_hardware: bool) -> (u32, u32) {
-        let mut p = Ppu { lcdc: 0x80, cgb_hardware, ..Ppu::default() };
-        p.write_stat(0x20); // STAT bit 5: mode 2 only
-        while !(p.ly == 143 && p.dot == 0) {
-            p.tick();
-        }
-        let (mut stat_at, mut vblank_at) = (None, None);
-        for m in 0..LINE as u32 / 4 {
-            let (mut stat, mut vblank) = (false, false);
-            for _ in 0..4 {
-                let irq = p.tick();
-                stat |= irq.stat;
-                vblank |= irq.vblank;
-            }
-            if stat && stat_at.is_none() {
-                stat_at = Some(m);
-            }
-            if vblank && vblank_at.is_none() {
-                vblank_at = Some(m);
-            }
-        }
-        (stat_at.expect("the mode 2 interrupt was never asked for"),
-         vblank_at.expect("VBlank was never asked for"))
-    }
-
-    /// Line 144's mode 2 STAT interrupt against VBlank. A Color raises it one M-cycle early, like
-    /// every other line's, so it beats VBlank; a Game Boy holds it to the start of line 144 and
-    /// the two land together. The M-cycle numbers also pin the alignment the rule rests on: a
-    /// 456-dot line run four dots at a time puts dot 452 at the end of M-cycle 112 and dot 0 of
-    /// the next line at the end of M-cycle 113.
-    ///
-    /// This is the whole of what Mooneye's vblank_stat_intr-GS and -C disagree about: both time
-    /// the interrupt with DIV against a run of `nop`s, and the Color test uses one `nop` fewer.
+    /// Line 144's mode 2 STAT interrupt against VBlank: the scan that will not happen is still
+    /// asked for as the line starts, three dots ahead of VBlank and so in the M-cycle before it,
+    /// and again with VBlank itself, long before the CPU could have answered the first. Nothing
+    /// else asks for it from line 143's own to the end of line 144. (Mooneye's vblank_stat_intr-GS
+    /// and -C time the same thing from the CPU's side.)
     #[test]
-    fn line_144s_mode_2_interrupt_beats_vblank_only_on_a_colour() {
-        assert_eq!(line_144_interrupt_m_cycles(false), (113, 113),
-                   "a Game Boy: the mode 2 interrupt and VBlank are asked for together");
-        assert_eq!(line_144_interrupt_m_cycles(true), (112, 113),
-                   "a Color: the mode 2 interrupt is asked for one M-cycle before VBlank");
-    }
-
-    /// The Color's early raise is line 144's own interrupt moved, not a second one: across lines
-    /// 143 and 144 together each console asks for the mode 2 interrupt exactly once. Line 143's
-    /// own interrupt is already asked for before this count starts, at the end of line 142.
-    #[test]
-    fn a_colour_gets_no_extra_mode_2_interrupt_at_line_144() {
-        let count = |cgb_hardware: bool| {
+    fn line_144s_mode_2_interrupt_comes_just_before_vblank_and_only_there() {
+        for cgb_hardware in [false, true] {
             let mut p = Ppu { lcdc: 0x80, cgb_hardware, ..Ppu::default() };
-            p.write_stat(0x20);
-            while !(p.ly == 143 && p.dot == 0) {
+            p.write_stat(0x20); // STAT bit 5: mode 2 only
+            while !(p.ly == 143 && p.dot == 8) {
                 p.tick();
             }
-            (0..LINE * 2).filter(|_| p.tick().stat).count()
-        };
-        assert_eq!(count(false), 1, "a Game Boy: one, at the start of line 144");
-        assert_eq!(count(true), 1, "a Color: the same one, an M-cycle earlier");
+            let (mut stat, mut vblank) = (Vec::new(), Vec::new());
+            for _ in 0..LINE * 2 - 8 {
+                let at = (p.ly, p.dot);
+                let irq = p.tick();
+                if irq.stat {
+                    stat.push(at);
+                }
+                if irq.vblank {
+                    vblank.push(at);
+                }
+            }
+            assert_eq!(stat, [(144, 2), (144, 5)], "Color {cgb_hardware}");
+            assert_eq!(vblank, [(144, 5)], "Color {cgb_hardware}");
+        }
     }
 
     /// A PPU with two rows written, for the OAM corruption formulas.

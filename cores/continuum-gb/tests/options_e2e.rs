@@ -269,7 +269,7 @@ fn every_option_through_the_libretro_api() {
     assert_eq!(last(&o).3, base_px, "standard drawer switched on mid-game");
     let o = run(dmg, &[("cboy_renderer", "standard")], 60, None);
     assert_eq!(last(&o).3, base_px, "standard drawer named explicitly");
-    let scx = "mealybug/m3_scx_low_3_bits.gb";
+    let scx = "mealybug/m3_scx_high_5_bits.gb";
     if rom(scx).is_some() {
         let standard = run(scx, &[("cboy_renderer", "standard")], 30, None);
         let exact = run(scx, &[], 30, None);

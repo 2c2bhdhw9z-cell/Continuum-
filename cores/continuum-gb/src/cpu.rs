@@ -40,9 +40,25 @@ pub struct Cpu {
     /// a loaded state resumes the CPU at its saved speed.
     #[serde(skip)]
     pub speed_halt: u16,
+    /// What the CPU is part-way through that a save state's own layout has no room for (it is
+    /// carried after it; gb.rs).
+    #[serde(skip)]
+    pub(crate) pause: Pause,
     /// Set when `LD B,B` runs (Mooneye's "test finished" breakpoint).
     #[serde(skip)]
     pub ld_b_b: bool,
+}
+
+/// Between two instructions. The M-cycle an opcode is read at the end of has normally still to
+/// run; after HALT and a few others it already has.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Pause {
+    /// The next opcode's M-cycle has already run.
+    pub ran: bool,
+    /// HALT has only just begun.
+    fresh: bool,
+    /// The CPU went to sleep outside HBlank, so an HBlank copy may start as it wakes.
+    outside_hblank: bool,
 }
 
 impl Cpu {
@@ -53,13 +69,17 @@ impl Cpu {
             == (o.a, o.f, o.b, o.c, o.d, o.e, o.h, o.l, o.sp, o.pc)
             && (self.ime, self.ei_pending, self.halted, self.halt_bug, self.ei_now, self.locked)
                 == (o.ime, o.ei_pending, o.halted, o.halt_bug, o.ei_now, o.locked)
+            && self.pause == o.pause
     }
 
     /// Not waiting on anything: running instructions one after another.
     pub fn plain(&self) -> bool {
-        !self.halted && !self.locked && !self.ei_pending && !self.halt_bug && !self.ld_b_b
+        !self.pause.ran && !self.halted && !self.locked && !self.ei_pending && !self.halt_bug && !self.ld_b_b
     }
 }
+
+/// M-cycles a speed switch lasts.
+pub const SPEED_SWITCH: u16 = 0x8002;
 
 impl Default for Cpu {
     /// The DMG's registers as its boot ROM leaves them.
@@ -83,6 +103,7 @@ impl Default for Cpu {
             locked: false,
             stopped: false,
             speed_halt: 0,
+            pause: Pause::default(),
             ld_b_b: false,
         }
     }
@@ -241,56 +262,55 @@ impl Cpu {
         sp.wrapping_add(ev)
     }
 
-    /// Dispatches a pending interrupt, if any. Returns true when one was taken.
-    fn interrupt(&mut self, bus: &mut Bus) -> bool {
-        let pending = bus.ie & bus.iflag & 0x1F;
-        if pending == 0 {
-            return false;
-        }
-        self.halted = false;
-        if !self.ime {
-            return false;
-        }
+    /// Goes to the interrupt that is waiting: five M-cycles, the last of which runs before the
+    /// handler's first opcode is read, like any other instruction's.
+    fn interrupt(&mut self, bus: &mut Bus) {
         self.ime = false;
-        // Interrupt handling pushes like a call: the implied SP decrease glitches a write if
-        // SP was in OAM range (Pan Docs, "OAM Corruption Bug").
+        // PC goes up and back down again, and the push's SP decrease comes a cycle early (Pan
+        // Docs, "OAM Corruption Bug").
+        bus.note_oam(self.pc, true);
         bus.note_oam(self.sp, true);
         bus.tick();
         bus.tick();
         let pc = self.pc;
         self.sp = self.sp.wrapping_sub(1);
         bus.write(self.sp, (pc >> 8) as u8);
-        // IE is read after the high byte is pushed: a push that overwrote IE can cancel it.
-        let pending = bus.ie & bus.iflag & 0x1F;
+        // IE is read after the high byte is pushed: a push that overwrote IE can cancel it. IF
+        // is read as the low byte goes, before that byte could change it.
+        let enabled = bus.ie;
         self.sp = self.sp.wrapping_sub(1);
         bus.write(self.sp, pc as u8);
+        let pending = enabled & bus.iflag & 0x1F;
         if pending == 0 {
             self.pc = 0;
         } else {
             let bit = pending.trailing_zeros() as u8;
-            bus.iflag &= !(1 << bit);
-            bus.irq_taken[bit as usize] = bus.irq_taken[bit as usize].wrapping_add(1);
+            bus.acknowledge(bit);
             self.pc = 0x40 + u16::from(bit) * 8;
         }
-        bus.tick();
-        true
+    }
+
+    /// The CPU stops running instructions until an interrupt is asked for.
+    fn sleep(&mut self, bus: &mut Bus) {
+        self.halted = true;
+        self.pause.outside_hblank = bus.ppu.mode() != 0;
+        bus.set_idle(true);
+    }
+
+    fn wake(&mut self, bus: &mut Bus) {
+        self.halted = false;
+        self.speed_halt = 0;
+        bus.wake(self.pause.outside_hblank);
     }
 
     /// One instruction (or one M-cycle of HALT, or an interrupt dispatch).
+    ///
+    /// An instruction runs from its opcode's read to the M-cycle before the next one's: that
+    /// M-cycle, at whose end the CPU looks for interrupts and then reads the opcode, runs at the
+    /// start of the next step.
     pub fn step(&mut self, bus: &mut Bus) {
         if self.locked {
             bus.tick();
-            return;
-        }
-        // A CGB speed-switch halt: the CPU does nothing, the picture keeps going
-        // but the timer is frozen, for 2050 M-cycles, then the speed toggles and
-        // the CPU resumes.
-        if self.speed_halt > 0 {
-            bus.tick_frozen();
-            self.speed_halt -= 1;
-            if self.speed_halt == 0 {
-                bus.finish_speed_switch();
-            }
             return;
         }
         // Low-power STOP: the CPU does nothing, the bus keeps ticking, until a
@@ -302,48 +322,128 @@ impl Cpu {
             }
             self.stopped = false;
         }
+        let waiting;
         if self.halted {
-            if bus.ie & bus.iflag & 0x1F == 0 {
-                bus.tick();
-                return;
+            // A Game Boy looks for the interrupt half-way through each M-cycle of HALT, but for
+            // the first; a Color as each one starts.
+            let early = bus.cgb_hardware || self.pause.fresh;
+            if !early {
+                bus.half();
             }
-            self.halted = false;
+            waiting = bus.waiting();
+            bus.half();
+            if early {
+                bus.half();
+            }
+            self.pause.ran = true;
+        } else {
+            if !self.pause.ran {
+                // Running code from OAM corrupts it twice on a DMG: once for the read, once for
+                // PC increasing inside it (Pan Docs, "OAM Corruption Bug").
+                bus.note_oam(self.pc, false);
+                bus.note_oam(self.pc, true);
+                bus.tick();
+            }
+            self.pause.ran = false;
+            waiting = bus.waiting();
         }
-        if self.interrupt(bus) {
-            return;
-        }
+        self.pause.fresh = false;
         // EI's effect lands after the instruction that follows it (that instruction cannot be
         // interrupted); a DI in that slot cancels it.
-        let ei = self.ei_pending;
-        self.ei_pending = false;
-        self.ei_now = ei;
+        let ime = self.ime;
+        self.ei_now = std::mem::take(&mut self.ei_pending);
+        self.ime |= self.ei_now;
+        if waiting != 0 {
+            if self.halted {
+                self.wake(bus);
+                if !ime {
+                    return;
+                }
+            }
+            if ime {
+                self.pause.ran = false;
+                self.interrupt(bus);
+                return;
+            }
+        }
+        if self.halted {
+            if self.speed_halt > 0 {
+                self.speed_halt -= 1;
+                if self.speed_halt == 0 {
+                    self.halted = false;
+                    bus.set_idle(false);
+                }
+            }
+            return;
+        }
         bus.trace_pc = self.pc;
         bus.trace_bank = bus.cart.rom_bank;
-        let op = self.fetch(bus);
+        let op = self.read_opcode(bus);
+        bus.run_hdma();
         self.execute(bus, op);
         self.ei_now = false;
-        if ei && op != 0xF3 {
-            self.ime = true;
+    }
+
+    /// The opcode at PC, whose M-cycle has already run.
+    fn read_opcode(&mut self, bus: &mut Bus) -> u8 {
+        let op = bus.read_now(self.pc);
+        if self.halt_bug {
+            self.halt_bug = false;
+        } else {
+            self.pc = self.pc.wrapping_add(1);
+        }
+        op
+    }
+
+    /// HALT. It reads the byte after it before anything else, so what is waiting by the end of
+    /// that M-cycle decides what it does.
+    fn halt(&mut self, bus: &mut Bus) {
+        bus.tick();
+        self.pause.ran = true;
+        self.pause.fresh = true;
+        if bus.waiting() == 0 {
+            self.sleep(bus);
+        } else if self.ime {
+            // The interrupt is taken, and returns to the HALT, which then halts (SameSuite
+            // ei_delay_halt).
+            self.pc = self.pc.wrapping_sub(1);
+        } else {
+            self.halt_bug = true;
         }
     }
 
-    /// STOP. A CGB speed switch when KEY1 is armed: halted for 2050 M-cycles, then
-    /// the speed toggles. Otherwise low-power standby until a button press — unless
+    /// STOP. A CGB speed switch when KEY1 is armed: the CPU sleeps through the switch unless an
+    /// interrupt is waiting. Otherwise low-power standby until a button press — unless
     /// an interrupt is already pending, in which case STOP is skipped (IME set: the
     /// interrupt is taken on the next step) or becomes HALT (IME clear), the
     /// hardware's glitch (Pan Docs, "Reducing Power Consumption"). The DIV reset
     /// happens for every STOP, speed switch or standby alike.
     fn stop(&mut self, bus: &mut Bus) {
-        bus.stop();
+        bus.tick();
+        let waiting = bus.waiting() != 0;
+        // DIV stands still while the CPU is stopped, and an M-cycle more with interrupts off.
+        let second = bus.cgb && bus.speed_prepare && !waiting;
+        bus.stop(u8::from(second) + u8::from(!self.ime));
+        self.pause.ran = true;
         if bus.cgb && bus.speed_prepare {
-            self.speed_halt = 2050;
+            // The second byte is only read when nothing is waiting; otherwise it runs.
+            if !waiting {
+                self.pc = self.pc.wrapping_add(1);
+                bus.tick();
+            }
+            bus.switch_speed(waiting);
+            if !waiting {
+                self.pause.fresh = true;
+                self.speed_halt = SPEED_SWITCH;
+                self.sleep(bus);
+            }
             return;
         }
-        let pending = bus.ie & bus.iflag & 0x1F;
-        if pending != 0 {
+        self.pc = self.pc.wrapping_add(1);
+        if waiting {
             if !self.ime {
                 // No interrupt is taken, but the CPU halts until one is requested.
-                self.halted = true;
+                self.sleep(bus);
             }
             return;
         }
@@ -365,7 +465,6 @@ impl Cpu {
                 bus.write(a.wrapping_add(1), (self.sp >> 8) as u8);
             }
             0x10 => {
-                self.fetch(bus); // STOP's second byte
                 self.stop(bus);
             }
             0x18 => {
@@ -493,18 +592,7 @@ impl Cpu {
             }
             0x37 => self.f = (self.f & Z) | C,
             0x3F => self.f = (self.f & Z) | if self.flag(C) { 0 } else { C },
-            0x76 => {
-                if self.ei_now && bus.ie & bus.iflag & 0x1F != 0 {
-                    // EI then HALT with an interrupt already waiting: IME comes on, the interrupt
-                    // is taken, and it returns to the HALT, which then halts (SameSuite
-                    // ei_delay_halt). Not the HALT bug.
-                    self.pc = self.pc.wrapping_sub(1);
-                } else if !self.ime && bus.ie & bus.iflag & 0x1F != 0 {
-                    self.halt_bug = true;
-                } else {
-                    self.halted = true;
-                }
-            }
+            0x76 => self.halt(bus),
             _ if x == 1 => {
                 if op == 0x40 {
                     self.ld_b_b = true;

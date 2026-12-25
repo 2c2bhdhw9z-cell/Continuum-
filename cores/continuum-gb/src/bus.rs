@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::apu::Apu;
 use crate::cart::Cart;
-use crate::ppu::{CgbRev, Land, Ppu, PpuIrq};
+use crate::ppu::{CgbRev, Land, Ppu, PpuIrq, DMA_OFF};
 use crate::timer::Timer;
 
 pub const INT_VBLANK: u8 = 1;
@@ -27,8 +27,41 @@ pub const SERIAL_LOG_MAX: usize = 8192;
 /// this, and double speed halves whichever one is in use.
 pub const SERIAL_BYTE_CYCLES: u64 = 8 * 512;
 
-/// How far ahead of DIV's count the link port's own count runs (see `serial_clock_high`).
+/// How far ahead of DIV's count the link port's own clock runs as a console starts (see
+/// `Bus::start_serial_clock`).
 const SERIAL_CLOCK_PHASE: u16 = 4;
+
+/// Where the M-cycle's own work stands, and what is on its way into the next one. None of it was
+/// in a save state when their layout was fixed, so it is carried after that layout (gb.rs).
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+pub(crate) struct Clocking {
+    /// The first two of the M-cycle's four ticks have gone by.
+    half: bool,
+    /// Interrupts the M-cycle's end asks for: the timer's and the link port's come on its last
+    /// tick, after the picture's.
+    due: u8,
+    /// Interrupts whose request bit clears two ticks into the next M-cycle: the one the CPU has
+    /// just gone to.
+    ack: u8,
+    /// Register writes that arrive a tick into the next M-cycle: a Color's WX, as the picture
+    /// hardware sees it, and the ones the CPU sees late too (STAT, LYC, IF).
+    land_next: Option<(u8, u8)>,
+    write_next: Option<(u16, u8)>,
+    /// The link port's own clock is high.
+    serial_high: bool,
+    /// A copy into VRAM is asked for, and starts after the next opcode is read.
+    hdma_on: bool,
+    /// The CPU is halted.
+    pub idle: bool,
+    /// The speed switch under way: ticks until the new speed, and ticks the picture misses.
+    switch_in: u8,
+    freeze: u8,
+    odd: bool,
+    /// STOP holds DIV at 0 for this many M-cycles more.
+    hold_div: u8,
+    /// A Color's memory in the gap after the objects ($FEA0-$FEFF), as much as was written.
+    spare: Vec<u8>,
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Bus {
@@ -56,9 +89,13 @@ pub struct Bus {
     /// of the Game Boy, so it is not saved in a state (and is carried over a load instead).
     #[serde(skip)]
     pub printer: crate::printer::Printer,
+    /// OAM DMA: the address the next byte comes from, and the byte of OAM it goes to. That one
+    /// is $FF for the two ticks after a start, 0 while the copy warms up, and `DMA_OFF` when
+    /// nothing is being copied.
     dma_src: u16,
     dma_pos: u16,
     dma_active: bool,
+    /// Unused, and still in the save state's layout.
     dma_delay: u8,
     dma_reg: u8,
     /// A restarted OAM DMA: the previous transfer keeps OAM blocked until the new one starts.
@@ -166,16 +203,14 @@ pub struct Bus {
     /// still gets a line (the phone rewrites them every loop).
     #[serde(skip)]
     hdma_watch: [u8; 5],
-    /// A picture register write's step that lands one dot into the next M-cycle (see
-    /// `landing`). Never across a frame boundary, where states are taken, so not saved.
+    /// See `Clocking`.
     #[serde(skip)]
-    land_next: Option<(u8, Land)>,
-    /// A DMG Mode-2 OAM corruption waiting for the end of this M-cycle: the row the PPU was
-    /// reading when the trigger fired, and whether it was a read, a write, or both. Several
-    /// triggers in one M-cycle merge into one corruption. Never across a frame boundary, so
-    /// not saved.
+    pub(crate) clocking: Clocking,
+    /// A DMG Mode-2 OAM corruption waiting for the end of this M-cycle: whether it is a read, a
+    /// write, or both. Several triggers in one M-cycle merge into one corruption. Never across
+    /// an M-cycle, so not saved.
     #[serde(skip)]
-    oam_pending: Option<(usize, bool, bool)>,
+    oam_pending: Option<(bool, bool)>,
     /// The cheat codes switched on (cheats.rs). Not part of a save state: the app sets them.
     #[serde(skip)]
     pub cheats: crate::cheats::Cheats,
@@ -214,7 +249,7 @@ impl Bus {
             serial_waiting: false,
             dots: 0,
             dma_src: 0,
-            dma_pos: 0,
+            dma_pos: u16::from(DMA_OFF),
             dma_active: false,
             dma_delay: 0,
             dma_reg: 0xFF,
@@ -242,7 +277,7 @@ impl Bus {
             trace_pc: 0,
             trace_bank: 0,
             hdma_watch: [0, 0, 0, 0x80, 0xFF],
-            land_next: None,
+            clocking: Clocking::default(),
             oam_pending: None,
             cheats: crate::cheats::Cheats::default(),
         }
@@ -321,22 +356,27 @@ impl Bus {
         }
     }
 
-    /// The link port's own clock, high or low right now.
-    ///
-    /// It is counted down from the console's clock and never restarted, so where in that count
-    /// a transfer starts is what decides how long its first bit takes, and the port's clock and
-    /// the console's never drift apart (Mooneye boot_sclk_align). Bit 8 is 8192 bits a second,
-    /// the only speed a Game Boy has; a Color that asks for the fast clock (SC bit 1) taps bit 3
-    /// instead, 32 times quicker. Double speed doubles both, because the count itself runs twice
-    /// as fast then.
-    ///
-    /// The port's count runs [`SERIAL_CLOCK_PHASE`] ticks ahead of the one DIV is read from. The
-    /// two boot tests together say so: boot_div pins where DIV's steps fall against the CPU,
-    /// boot_sclk_align pins when a transfer started straight after boot finishes, and the gap
-    /// between the two answers is that one step.
-    fn serial_clock_high(&self) -> bool {
-        let tap = if self.cgb && self.sc & 0x02 != 0 { 3 } else { 8 };
-        (self.timer.counter.wrapping_add(SERIAL_CLOCK_PHASE) >> tap) & 1 != 0
+    /// The bit of the console's clock whose fall turns the link port's own clock over: twice
+    /// 8192 times a second, the only speed a Game Boy has, or thirty-two times that for a Color
+    /// that asks for the fast clock (SC bit 1). Double speed doubles both.
+    fn serial_tap(&self) -> u16 {
+        if self.cgb && self.sc & 0x02 != 0 { 0x04 } else { 0x80 }
+    }
+
+    /// The port's own clock turns over, and as it falls a transfer this machine drives shifts.
+    fn serial_edge(&mut self) {
+        self.clocking.serial_high = !self.clocking.serial_high;
+        if !self.clocking.serial_high {
+            self.serial_pulse();
+        }
+    }
+
+    /// Where the link port's clock is as a console starts, or when an old save state, which did
+    /// not say, is loaded: one step ahead of DIV's count. The two boot tests together say so:
+    /// boot_div pins where DIV's steps fall against the CPU, and boot_sclk_align pins when a
+    /// transfer started straight after boot finishes.
+    pub fn start_serial_clock(&mut self) {
+        self.clocking.serial_high = self.timer.counter.wrapping_add(SERIAL_CLOCK_PHASE) & 0x100 != 0;
     }
 
     /// Starts (or restarts) the transfer SC bit 7 has just asked for.
@@ -389,7 +429,7 @@ impl Bus {
         self.serial_bits = 0;
         self.serial_waiting = false;
         self.sc &= 0x7F;
-        self.iflag |= INT_SERIAL;
+        self.clocking.due |= INT_SERIAL;
         // The byte the game just clocked out reaches the printer now that it has
         // been fully shifted out. The printer and a link partner are mutually
         // exclusive: a byte answered by the link does not go to the printer.
@@ -407,6 +447,14 @@ impl Bus {
         }
         self.sb = byte;
         self.serial_done();
+        self.serial_interrupt_now();
+    }
+
+    /// A transfer that ends from outside the machine's own clock asks for its interrupt there
+    /// and then.
+    fn serial_interrupt_now(&mut self) {
+        self.iflag |= self.clocking.due & INT_SERIAL;
+        self.clocking.due &= !INT_SERIAL;
     }
 
     /// The partner's clock, carrying the byte it shifted out. Answers with this machine's own
@@ -421,6 +469,7 @@ impl Bus {
         self.sb = byte;
         self.serial_tx = ours;
         self.serial_done();
+        self.serial_interrupt_now();
         Some(ours)
     }
 
@@ -446,6 +495,7 @@ impl Bus {
         if self.serial_waiting {
             self.sb = 0xFF;
             self.serial_done();
+            self.serial_interrupt_now();
         }
     }
 
@@ -458,37 +508,39 @@ impl Bus {
     }
 
     /// Where, inside the M-cycle carrying it, a CPU write to a picture register reaches the
-    /// picture hardware: up to two steps, each as (how many of the M-cycle's dots run before it
-    /// lands, what lands). 4 is the M-cycle's end, which is where cBoy's registers themselves
-    /// change and so where everything the CPU can see, and the Standard drawer, are timed; 5 is
-    /// one dot into the next M-cycle. Only the exact drawer looks at the steps (`Ppu::land`).
+    /// picture hardware: up to two steps, each as (how many of the M-cycle's four ticks run
+    /// before it lands, what lands). 4 is the M-cycle's end, which is where cBoy's registers
+    /// themselves change, and so where the Standard drawer sees them; 5 is a tick into the next
+    /// M-cycle. In double speed the picture runs at half the CPU's rate, so four ticks are two
+    /// dots. Only the drawer looks at the steps (`Ppu::land`); what the CPU sees late is
+    /// `write_late`'s.
     ///
     /// This is SameBoy's model of the CPU's write conflicts (Core/sm83_cpu.c, `cycle_write`, read
     /// and not copied; .kiro/notes/docs/CBOY_EXACT_DRAWER.md has the table). A register missing
-    /// here lands at the end of the M-cycle, which is SameBoy's default too. Double speed has its
-    /// own table there, in half dots, which a whole-dot drawer cannot place, so in double speed
-    /// every write lands at the end, as it always has here.
-    /// A picture register write's landing steps: up to two `(half-dot, Land)` pairs, where the
-    /// half-dot is counted within the M-cycle — 1..=8 in normal speed, 1..=4 in double speed.
-    /// The PPU runs at half the CPU's rate in double speed, so a write lands at the same CPU
-    /// phase there (the old dot number) and twice as far through the M-cycle in normal speed
-    /// (the old dot number doubled). A step past the end of the M-cycle lands one dot into
-    /// the next one (a Color's WX).
+    /// here lands at the end of the M-cycle, which is SameBoy's default too.
     fn landing(&self, addr: u16, v: u8) -> [Option<(u8, Land)>; 2] {
-        let h = |d: u8| if self.double_speed { d } else { d * 2 };
         if self.cgb_hardware {
             return match addr {
+                // In double speed LCDC arrives a dot early but for its background and LCD
+                // switches.
+                0xFF40 if self.double_speed => {
+                    let first = v & !0x81 | self.ppu.lcdc & 0x81;
+                    let step = if (self.ppu.lcdc ^ v) & 0x10 != 0 { Land::TileSel(first) } else { Land::Value(first) };
+                    [Some((2, step)), Some((4, Land::Value(v)))]
+                }
                 // A Color takes LCDC whole at the end; changing tile select, either way, glitches
                 // a bitplane read on the next dot (`Ppu::bitplane_read`).
-                0xFF40 if (self.ppu.lcdc ^ v) & 0x10 != 0 => [Some((h(4), Land::TileSel(v))), None],
+                0xFF40 if (self.ppu.lcdc ^ v) & 0x10 != 0 => [Some((4, Land::TileSel(v))), None],
+                // SCX a dot early in double speed.
+                0xFF43 if self.double_speed => [Some((2, Land::Value(v))), None],
                 // A Color (CPU CGB C and earlier) writes a palette register a dot before the end,
                 // whole: no old-OR-new dot as on a Game Boy. A CGB D or later (and an Advance)
                 // a dot earlier still (SameBoy's GB_CONFLICT_PALETTE_CGB).
-                0xFF47..=0xFF49 if self.ppu.cgb_rev == CgbRev::C => [Some((h(3), Land::Value(v))), None],
-                0xFF47..=0xFF49 => [Some((h(2), Land::Value(v))), None],
+                0xFF47..=0xFF49 if self.ppu.cgb_rev == CgbRev::C => [Some((3, Land::Value(v))), None],
+                0xFF47..=0xFF49 => [Some((2, Land::Value(v))), None],
                 // A Color's WX write wins over the PPU's read of it, which puts it one dot into
-                // the next M-cycle.
-                0xFF4B => [Some((h(4), Land::Hold)), Some((h(4) + 1, Land::Value(v)))],
+                // the next M-cycle. Not in double speed.
+                0xFF4B if !self.double_speed => [Some((4, Land::Hold)), Some((5, Land::Value(v)))],
                 // SCX, SCY and WY at the end: on a Color, SCY lands two dots after a Game Boy's
                 // (the Mealybug PPU documentation).
                 _ => [None, None],
@@ -496,30 +548,53 @@ impl Bus {
         }
         match addr {
             // A Game Boy writes LCDC in two steps a dot apart (see `Land::LcdcFirst`).
-            0xFF40 => [Some((h(2), Land::LcdcFirst(v))), Some((h(3), Land::Value(v)))],
+            0xFF40 => [Some((2, Land::LcdcFirst(v))), Some((3, Land::Value(v)))],
             // A Game Boy's SCY and SCX reach the fetcher two dots before the end.
-            0xFF42 | 0xFF43 => [Some((h(2), Land::Value(v))), None],
+            0xFF42 | 0xFF43 => [Some((2, Land::Value(v))), None],
             // A Game Boy palette register reads as the old value OR the new one for a dot, two
             // dots before the end, then as the new one.
-            0xFF47..=0xFF49 => [Some((h(2), Land::Or(v))), Some((h(3), Land::Value(v)))],
+            0xFF47..=0xFF49 => [Some((2, Land::Or(v))), Some((3, Land::Value(v)))],
             // WX at the end, and the window's one-pixel-late start is not taken on the next dot.
-            0xFF4B => [Some((h(4), Land::Wx(v))), None],
+            0xFF4B => [Some((4, Land::Wx(v))), None],
             _ => [None, None],
         }
     }
 
-    /// One M-cycle of everything but the CPU.
-    pub fn tick(&mut self) {
-        self.tick_landing(0, [None, None], false);
+    /// A register the whole console sees change a tick late, and what it holds until then.
+    /// Returns false when the write is an ordinary one.
+    fn write_late(&mut self, addr: u16, v: u8) -> bool {
+        let first = match addr {
+            // The CPU and whatever is asking for an interrupt write IF at once: the CPU's is last.
+            0xFF0F => None,
+            // The write that asks a Color for LY=LYC lands after the comparison on its dot.
+            0xFF45 if self.cgb_hardware && !self.double_speed => None,
+            // STAT on a Game Boy reads as all ones for a tick, so a write can ask for an
+            // interrupt no enable bit wants. A Color changes its LY=LYC enable a tick after the
+            // others, and in double speed its HBlank one.
+            0xFF41 if !self.cgb_hardware => Some(self.ppu.stat_glitch()),
+            0xFF41 => {
+                let late = if self.double_speed { 0x08 } else { 0x40 };
+                Some(self.ppu.stat_enable & late | v & !late)
+            }
+            _ => return false,
+        };
+        if let Some(first) = first {
+            self.raw_write(addr, first);
+        }
+        self.clocking.write_next = Some((addr, v));
+        true
     }
 
-    /// One M-cycle of a CGB speed-switch halt: the picture keeps going, but the
-    /// timer (DIV/TIMA) is frozen — the CPU clock it runs from is being switched,
-    /// so DIV does not advance during the 2050 M-cycles (AGE spsw-div). The APU's
-    /// frame sequencer is driven by DIV, so it holds too; the channels' phases
-    /// still advance, as they do on the running picture clock.
-    pub fn tick_frozen(&mut self) {
-        self.tick_landing(0, [None, None], true);
+    /// One M-cycle of everything but the CPU.
+    pub fn tick(&mut self) {
+        self.half_tick(0, [None, None]);
+        self.half_tick(0, [None, None]);
+    }
+
+    /// Two of an M-cycle's four ticks. Whether they are its first two or its last two follows
+    /// from the ones before: only a Game Boy's HALT and a copy into VRAM ever stop in between.
+    pub fn half(&mut self) {
+        self.half_tick(0, [None, None]);
     }
 
     /// What a PPU tick's interrupt lines do: VBlank (and a Super Game Boy transfer
@@ -540,26 +615,121 @@ impl Bus {
         }
     }
 
-    /// One M-cycle, handing the picture hardware the steps of a write to register `reg` on their
-    /// dots (see `landing`). `freeze_timer` holds the timer (DIV/TIMA) still, for a
-    /// speed-switch halt.
-    fn tick_landing(&mut self, reg: u8, steps: [Option<(u8, Land)>; 2], freeze_timer: bool) {
+    /// Half an M-cycle, handing the picture hardware the steps of a write to register `reg` on
+    /// their dots (see `landing`).
+    ///
+    /// In the order things happen: a write from the M-cycle before that is a tick late lands
+    /// after the first dot; an interrupt the CPU has gone to stops asking after the second tick,
+    /// which is also when OAM DMA moves its byte; and the timer and the link port, which count
+    /// on the last tick, ask for theirs at the end.
+    fn half_tick(&mut self, reg: u8, steps: [Option<(u8, Land)>; 2]) {
+        let second = self.clocking.half;
+        self.clocking.half = !second;
+        if !second {
+            self.start_m_cycle();
+        }
+        let single = !self.double_speed;
+        if self.clocking.switch_in | self.clocking.freeze != 0 {
+            self.switching_ticks();
+        } else if steps[0].is_none() && self.clocking.write_next.is_none() && self.clocking.land_next.is_none() {
+            // The overwhelmingly common case: nothing to place on a dot.
+            let irq = self.ppu.run(if single { 2 } else { 1 });
+            self.note_ppu_irq(irq);
+        } else {
+            for tick in 1..=if single { 2u8 } else { 1 } {
+                let irq = self.ppu.tick();
+                let late = irq.stat && self.ppu.asked_late();
+                self.note_ppu_irq(irq);
+                if tick == 1 && !second {
+                    self.land_late();
+                    // Some requests come just after a CPU's write to IF on their tick, not before it.
+                    if late {
+                        self.iflag |= INT_STAT;
+                    }
+                }
+                // The CPU's ticks this dot covers: one, or both of the half in double speed.
+                let base = if second { 2 } else { 0 };
+                for (at, step) in steps.iter().flatten() {
+                    if if single { *at == base + tick } else { *at > base && *at <= base + 2 } {
+                        self.ppu.land(reg, *step);
+                    }
+                }
+            }
+        }
+        if second {
+            self.end_m_cycle();
+        } else {
+            self.iflag &= !std::mem::take(&mut self.clocking.ack);
+            if self.dma_active {
+                self.dma_step();
+            }
+        }
+    }
+
+    /// The writes of the M-cycle before that arrive a tick into this one.
+    fn land_late(&mut self) {
+        if let Some((r, v)) = self.clocking.land_next.take() {
+            self.ppu.land(r, Land::Value(v));
+            self.ppu.settle(r);
+        }
+        if let Some((addr, v)) = self.clocking.write_next.take() {
+            self.raw_write(addr, v);
+        }
+    }
+
+    /// Two ticks during a speed switch, one by one: the picture stands still for a few, and the
+    /// speed changes between two of them.
+    fn switching_ticks(&mut self) {
+        for tick in 0..2 {
+            if self.clocking.freeze > 0 {
+                self.clocking.freeze -= 1;
+            } else {
+                self.clocking.odd = self.double_speed && !self.clocking.odd;
+                if !self.clocking.odd {
+                    let irq = self.ppu.tick();
+                    self.note_ppu_irq(irq);
+                }
+            }
+            if tick == 0 {
+                self.land_late();
+            }
+            if self.clocking.switch_in > 0 {
+                self.clocking.switch_in -= 1;
+                if self.clocking.switch_in == 0 {
+                    self.set_speed(true);
+                }
+            }
+        }
+    }
+
+    fn set_speed(&mut self, double: bool) {
+        self.double_speed = double;
+        self.ppu.clock.double = double;
+        self.log(format!("speed switch: {}", if double { "double" } else { "normal" }));
+    }
+
+    fn start_m_cycle(&mut self) {
         // A frame-sequencer step that lands in this M-cycle's tick is one the
         // register write after it still predates, in double speed (see
         // `Apu::step_this_cycle`): clear the marker before the tick.
         self.apu.step_this_cycle = false;
         self.cycles += 4;
-        let serial_clock_was_high = self.serial_clock_high();
-        if !freeze_timer && self.timer.tick_m() {
-            self.iflag |= INT_TIMER;
-        }
-        // The port's own clock, so a transfer this machine drives shifts a bit here.
-        if serial_clock_was_high && !self.serial_clock_high() {
-            self.serial_pulse();
-        }
+        let before = self.timer.counter;
         // In double speed the CPU, timer and DMA run twice as fast; the PPU, sound and clock do not.
         let dots = if self.double_speed { 2 } else { 4 };
         self.dots += u64::from(dots);
+        self.cart.tick(dots);
+        // Held at zero by STOP, and the sound chip with it.
+        if self.clocking.hold_div > 0 {
+            self.clocking.hold_div -= 1;
+            return;
+        }
+        if self.timer.tick_m() {
+            self.clocking.due |= INT_TIMER;
+        }
+        if before & !self.timer.counter & self.serial_tap() != 0 {
+            self.serial_edge();
+        }
         let mask = if self.double_speed { 0x2000 } else { 0x1000 };
         let bit = self.timer.counter & mask != 0;
         self.apu.cgb = self.cgb_hardware;
@@ -572,83 +742,213 @@ impl Bus {
         self.apu_div_bit = bit;
         self.apu.div_high = bit;
         self.apu.tick(dots);
-        // Fast path, the overwhelmingly common M-cycle: no register step lands in it and
-        // none is carried over from the last one, so there is nothing to place on a
-        // half-dot — the PPU just ticks once per dot. (`steps[1]` is only ever set with
-        // `steps[0]`, by `landing`, so checking both is the same condition, stated
-        // defensively.) The half-dot loop below is identical for this case, only slower:
-        // it ticks the PPU on the even halves, of which there are `dots`.
-        if steps[0].is_none() && steps[1].is_none() && self.land_next.is_none() {
-            for _ in 0..dots {
-                let irq = self.ppu.tick();
-                self.note_ppu_irq(irq);
-            }
-        } else {
-            // Half-dots: the PPU ticks on every second one (one dot is two half-dots), and a
-            // register step lands on its own half-dot, between the ticks when it is odd.
-            let half_dots = dots * 2;
-            for half in 1..=half_dots {
-                let mut irq = None;
-                if half % 2 == 0 {
-                    irq = Some(self.ppu.tick());
-                    // The step of the last write that lands one dot into this M-cycle, then this one's.
-                    if half == 2 {
-                        if let Some((r, step)) = self.land_next.take() {
-                            self.ppu.land(r, step);
-                            self.ppu.settle(r);
-                        }
-                    }
-                }
-                for (at, step) in steps.iter().flatten() {
-                    if u32::from(*at) == half {
-                        self.ppu.land(reg, *step);
-                    }
-                }
-                if let Some(irq) = irq {
-                    self.note_ppu_irq(irq);
-                }
+    }
+
+    fn end_m_cycle(&mut self) {
+        self.iflag |= std::mem::take(&mut self.clocking.due);
+        // A DMG Mode-2 OAM corruption lands as the CPU's access does.
+        if let Some((read, write)) = self.oam_pending.take() {
+            if let Some(row) = self.ppu.scan_row() {
+                self.ppu.corrupt_oam(row, read, write);
             }
         }
-        // A DMG Mode-2 OAM corruption triggered in this M-cycle lands now, after the PPU has
-        // read the row, and before the DMA byte that follows it.
-        if let Some((row, read, write)) = self.oam_pending.take() {
-            self.ppu.corrupt_oam(row, read, write);
-        }
-        self.cart.tick(dots);
-        let mode = self.ppu.mode();
-        if self.hdma_active && mode == 0 && self.last_mode == 3 && self.ppu.ly < 144 {
-            self.hdma_block();
-            self.hdma_blocks -= 1;
-            if self.hdma_blocks == 0 {
-                self.hdma_active = false;
-            }
-        }
-        self.last_mode = mode;
-        if self.dma_active {
-            if self.dma_delay > 0 {
-                self.dma_delay -= 1;
-                if self.dma_delay == 0 {
-                    self.dma_prev_block = false;
-                }
-            } else {
-                let v = self.raw_read(self.dma_src + self.dma_pos);
-                self.ppu.oam[self.dma_pos as usize] = v;
-                self.dma_pos += 1;
-                if self.dma_pos == 0xA0 {
-                    self.dma_active = false;
-                }
-            }
+        if std::mem::take(&mut self.ppu.clock.hdma_go) && self.hdma_active && !self.clocking.idle {
+            self.clocking.hdma_on = true;
         }
     }
 
-    /// Copies one 16-byte HDMA/GDMA block into VRAM.
-    fn hdma_block(&mut self) {
-        for _ in 0..16 {
-            let v = self.raw_read(self.hdma_src);
+    /// OAM DMA's step, once an M-cycle: two to warm up, a byte a step for 160, and one more in
+    /// which OAM is still its own. HALT holds it still.
+    fn dma_step(&mut self) {
+        if self.clocking.idle {
+            return;
+        }
+        self.ppu.before_oam_changes();
+        if self.dma_pos >= 0xA0 {
+            self.dma_pos = (self.dma_pos + 1) & 0xFF;
+            self.dma_active = self.dma_pos != u16::from(DMA_OFF);
+        } else {
+            let skipped = self.ppu.clock.hdma && (self.hdma_blocks > 1 || self.hdma_dst & 0xF != 0xF);
+            if !skipped {
+                self.ppu.oam[usize::from(self.dma_pos)] = match self.dma_src {
+                    0xE000.. if self.cgb_hardware => 0xFF,
+                    0xE000.. => self.raw_read(self.dma_src & !0x2000),
+                    src => self.raw_read(src),
+                };
+            }
+            self.dma_pos += 1;
+            self.dma_src = self.dma_src.wrapping_add(1);
+        }
+        self.tell_ppu_dma();
+        self.ppu.clock.dma.fresh = true;
+        if !self.dma_active && self.ppu.dma_over_in_scan() {
+            self.iflag |= INT_STAT;
+        }
+    }
+
+    /// What the picture hardware has to know about the copy into OAM.
+    fn tell_ppu_dma(&mut self) {
+        let d = &mut self.ppu.clock.dma;
+        d.dest = self.dma_pos as u8;
+        d.src = self.dma_src;
+        d.clash = None;
+    }
+
+    /// HALT starts or ends (or STOP): OAM DMA holds still meanwhile.
+    pub fn set_idle(&mut self, idle: bool) {
+        self.ppu.before_oam_changes();
+        self.clocking.idle = idle;
+        self.ppu.clock.dma.held = idle;
+    }
+
+    /// The CPU wakes. An HBlank copy that came due while it slept starts now, if the CPU went to
+    /// sleep outside HBlank and wakes in one, and OAM DMA takes the step it was held on.
+    pub fn wake(&mut self, slept_outside_hblank: bool) {
+        self.set_idle(false);
+        if self.hdma_active && self.ppu.mode() == 0 && slept_outside_hblank {
+            self.clocking.hdma_on = true;
+        }
+        if self.dma_active {
+            self.dma_step();
+        }
+    }
+
+    /// The address is on the lines OAM DMA is reading through right now, so the CPU gets the
+    /// copy's byte there and not its own.
+    ///
+    /// A Game Boy has two sets of lines, video memory's and everything else's. A Color has work
+    /// RAM on a third set.
+    fn dma_in_the_way(&self, addr: u16) -> bool {
+        if !self.dma_active || addr >= 0xFE00 || self.dma_pos == 0 || self.dma_pos == 0xFF {
+            return false;
+        }
+        let video = |a: u16| (0x8000..0xA000).contains(&a);
+        if self.cgb_hardware {
+            if addr >= 0xC000 {
+                return !video(self.dma_src);
+            }
+            if self.dma_src >= 0xE000 {
+                return !video(addr);
+            }
+            return !(0xC000..0xE000).contains(&self.dma_src) && video(addr) == video(self.dma_src);
+        }
+        video(addr) == video(self.dma_src)
+    }
+
+    /// Where a CPU access that meets OAM DMA on its lines goes: to the copy's address, or, on a
+    /// Color's work RAM, to the CPU's own offset in the copy's bank. None is nowhere at all.
+    fn dma_address(&self, addr: u16) -> Option<u16> {
+        let theirs = self.dma_src.wrapping_sub(1);
+        if self.cgb_hardware {
+            if addr < 0xC000 && self.dma_src >= 0xE000 {
+                return None;
+            }
+            if addr >= 0xC000 && !(0xC000..0xE000).contains(&self.dma_src) {
+                return Some(theirs & 0x1000 | addr & 0x0FFF | 0xC000);
+            }
+        } else if theirs >= 0xE000 {
+            return Some(theirs & !0x2000);
+        }
+        Some(theirs)
+    }
+
+    /// A CPU write that meets OAM DMA on its lines: it goes to the copy's address, or into the
+    /// byte being copied, by what the lines are and which console it is. True when that is all
+    /// it does.
+    fn dma_takes_write(&mut self, addr: &mut u16, v: u8) -> bool {
+        let from_ram = (0xC000..0xE000).contains(&self.dma_src);
+        let ram_lines = self.cgb_hardware && *addr >= 0xC000 && !from_ram;
+        let to = self.dma_address(*addr);
+        let video = to.is_some_and(|to| (0x8000..0xA000).contains(&to));
+        let at = usize::from(self.dma_pos) - 1;
+        let was = self.ppu.oam[at];
+        let byte = if !self.cgb_hardware {
+            // Work RAM and the CPU both pull the lines down; anything else gives way to the CPU.
+            if self.dma_src >= 0xC000 { was & v } else { v }
+        } else if ram_lines || from_ram {
+            was
+        } else if video {
+            0
+        } else if self.ppu.cgb_rev == CgbRev::C {
+            v
+        } else if to.is_some_and(|to| to < 0x8000) {
+            0
+        } else {
+            was
+        };
+        if byte != was {
+            self.ppu.before_oam_changes();
+            self.ppu.oam[at] = byte;
+        }
+        let Some(to) = to else { return true };
+        *addr = to;
+        if self.cgb_hardware {
+            !ram_lines && (self.ppu.cgb_rev != CgbRev::E || to >= 0xA000)
+        } else {
+            !video
+        }
+    }
+
+    /// A Color's CPU reading video memory while OAM DMA copies from there spoils the byte.
+    fn dma_spoiled_by_read(&mut self, theirs: u16) {
+        if self.cgb_hardware && (0x8000..0xA000).contains(&theirs) {
+            self.ppu.before_oam_changes();
+            self.ppu.oam[usize::from(self.dma_pos) - 1] = 0;
+        }
+    }
+
+    /// Runs the copy into VRAM the last opcode read found waiting: two ticks a byte (four in
+    /// double speed), two before the first, and at normal speed two after the last. An HBlank
+    /// copy stops after sixteen bytes and waits for the next HBlank.
+    pub fn run_hdma(&mut self) {
+        if !self.clocking.hdma_on {
+            return;
+        }
+        self.ppu.clock.hdma = true;
+        self.ppu.clock.hdma_addr = None;
+        self.hdma_wait();
+        while self.clocking.hdma_on {
+            let src = self.hdma_src;
+            // Video memory and what is above work RAM do not answer.
+            let v = if (0x8000..0xA000).contains(&src) || src >= 0xE000 { 0xFF } else { self.raw_read(src) };
+            self.ppu.clock.hdma_addr = None;
+            if self.dma_active && (!self.clocking.half || self.double_speed) && src & 0xFF < 0xA0 {
+                self.ppu.before_oam_changes();
+                self.ppu.oam[usize::from(src & 0xFF)] = v;
+            }
+            self.hdma_src = src.wrapping_add(1);
+            self.hdma_wait();
             let bank = usize::from(self.vbk & 1) * 0x2000;
-            self.ppu.vram[bank + (self.hdma_dst & 0x1FFF) as usize] = v;
-            self.hdma_src = self.hdma_src.wrapping_add(1);
-            self.hdma_dst = 0x8000 | (self.hdma_dst.wrapping_add(1) & 0x1FFF);
+            let clash = self.ppu.clock.hdma_addr;
+            let at = usize::from(self.hdma_dst & clash.unwrap_or(0x1FFF) & 0x1FFF);
+            // While the picture hardware is reading, its address gets in the way of the copy's.
+            if clash.is_none() || self.double_speed || self.ppu.cgb_rev == CgbRev::E {
+                self.ppu.vram[bank + at] = v;
+                if self.ppu.vram_write_blocked() {
+                    self.ppu.vram[(bank ^ 0x2000) + at] = v;
+                }
+            }
+            self.hdma_dst = self.hdma_dst.wrapping_add(1);
+            if self.hdma_dst & 0xF == 0 {
+                self.hdma_blocks -= 1;
+                if self.hdma_blocks == 0 || self.hdma_dst == 0 {
+                    self.hdma_active = false;
+                    self.clocking.hdma_on = false;
+                } else if self.hdma_active {
+                    self.clocking.hdma_on = false;
+                }
+            }
+        }
+        self.ppu.clock.hdma = false;
+        if !self.double_speed {
+            self.half();
+        }
+    }
+
+    fn hdma_wait(&mut self) {
+        self.half();
+        if self.double_speed {
+            self.half();
         }
     }
 
@@ -668,31 +968,32 @@ impl Bus {
 
     /// A DMG Mode-2 OAM corruption trigger: the CPU is about to read OAM, write OAM, or
     /// increase/decrease a 16-bit register whose value `addr` is in $FE00-$FEFF, in the
-    /// M-cycle that is about to tick. Only a DMG in mode 2 corrupts, and only the row the PPU
-    /// is reading now (dot / 4). Call this before the tick of the M-cycle it belongs to;
-    /// several triggers in one M-cycle merge into one corruption, applied at its end.
+    /// M-cycle that is about to tick. Only a DMG corrupts, and only the row the object scan is
+    /// reading as the access happens, at the M-cycle's end. Call this before the tick of the
+    /// M-cycle it belongs to; several triggers in one M-cycle merge into one corruption.
     pub fn note_oam(&mut self, addr: u16, write: bool) {
-        if self.cgb_hardware || self.ppu.mode() != 2 || !(0xFE00..0xFF00).contains(&addr) {
+        if self.cgb_hardware || !(0xFE00..0xFF00).contains(&addr) {
             return;
         }
-        let row = (self.ppu.dot / 4) as usize;
-        match &mut self.oam_pending {
-            Some((r, read, wr)) if *r == row => {
-                *read |= !write;
-                *wr |= write;
-            }
-            _ => self.oam_pending = Some((row, !write, write)),
-        }
+        let (r, w) = self.oam_pending.unwrap_or((false, false));
+        self.oam_pending = Some((r | !write, w | write));
     }
 
-    /// STOP: on the CGB with KEY1 armed, a speed switch — but the speed itself only
-    /// toggles when the 2050 M-cycle halt ends (`finish_speed_switch`, counted by
-    /// the CPU). The DIV reset below happens at once, for every STOP.
-    pub fn stop(&mut self) {
+    /// STOP resets DIV, which can step whatever counts from it.
+    /// It holds DIV there for as many M-cycles.
+    pub fn stop(&mut self, hold: u8) {
         self.log(format!("STOP (KEY1 armed: {})", self.speed_prepare));
+        self.reset_div();
+        self.clocking.hold_div = hold;
+    }
+
+    fn reset_div(&mut self) {
+        if self.timer.counter & self.serial_tap() != 0 {
+            self.serial_edge();
+            self.serial_interrupt_now();
+        }
         self.timer.write_div();
-        // STOP resets DIV just as writing $FF04 does: if the sequencer's bit was high, it
-        // falls at once and the frame sequencer steps (the stop_div tests).
+        // DIV going to 0 drops the sequencer's bit at once if it was high (the stop_div tests).
         if self.apu_div_bit {
             self.apu.frame_step();
             self.apu_div_bit = false;
@@ -700,11 +1001,19 @@ impl Bus {
         }
     }
 
-    /// The end of a CGB speed-switch halt: the speed toggles and KEY1 disarms.
-    pub fn finish_speed_switch(&mut self) {
-        self.double_speed = !self.double_speed;
-        self.log(format!("speed switch: {}", if self.double_speed { "double" } else { "normal" }));
+    /// The Color's speed switch, as STOP ends. Speeding up, the CPU runs on at the old speed for
+    /// six ticks more; slowing down it changes at once. The picture misses a few ticks either
+    /// way, fewer when an interrupt is waiting and the CPU does not sleep through the switch.
+    pub fn switch_speed(&mut self, interrupt_waiting: bool) {
         self.speed_prepare = false;
+        self.clocking.odd = false;
+        if self.double_speed {
+            self.clocking.freeze = if interrupt_waiting { 0 } else { 5 };
+            self.set_speed(false);
+        } else {
+            self.clocking.freeze = if interrupt_waiting { 1 } else { 5 };
+            self.clocking.switch_in = 6;
+        }
     }
 
     pub fn read(&mut self, addr: u16) -> u8 {
@@ -715,16 +1024,30 @@ impl Bus {
         // Any access to OAM in mode 2 corrupts it on a DMG (Pan Docs, "OAM Corruption Bug").
         self.note_oam(addr, false);
         self.tick();
-        if self.dma_active && (self.dma_delay == 0 || self.dma_prev_block) && (0xFE00..0xFF00).contains(&addr) {
+        self.read_now(addr)
+    }
+
+    /// A read at the end of an M-cycle that has already run.
+    pub fn read_now(&mut self, addr: u16) -> u8 {
+        if self.dma_active && (self.dma_pos != 0 || self.dma_prev_block) && (0xFE00..0xFF00).contains(&addr) {
             return 0xFF;
         }
-        if self.ppu_locks && ((0xFE00..0xFEA0).contains(&addr) && self.ppu.oam_blocked()
+        let mut addr = addr;
+        if self.dma_in_the_way(addr) {
+            match self.dma_address(addr) {
+                Some(theirs) => {
+                    self.dma_spoiled_by_read(theirs);
+                    addr = theirs;
+                }
+                None => return 0xFF,
+            }
+        }
+        if self.ppu_locks && ((0xFE00..self.oam_end()).contains(&addr) && self.ppu.oam_blocked()
             || (0x8000..0xA000).contains(&addr) && self.ppu.vram_blocked())
         {
             return 0xFF;
         }
-        let v = self.raw_read(addr);
-        v
+        self.raw_read(addr)
     }
 
     pub fn write(&mut self, addr: u16, v: u8) {
@@ -736,31 +1059,68 @@ impl Bus {
             // gives, and the register itself changes at the end of the M-cycle as before.
             let steps = self.landing(addr, v);
             let reg = addr as u8;
-            self.tick_landing(reg, steps, false);
+            self.half_tick(reg, steps);
+            self.half_tick(reg, steps);
             #[cfg(feature = "trace")]
             if steps[0].is_none() {
                 self.ppu.trace_land(reg, v, self.raw_read(addr));
             }
+            if self.write_late(addr, v) {
+                return;
+            }
             self.raw_write(addr, v);
             // A step past the end of this M-cycle (a Color's WX, one dot into the next one)
-            // waits for the first PPU tick of the next M-cycle; anything else is settled now.
-            let last_half = if self.double_speed { 4 } else { 8 };
+            // waits for the first dot of the next M-cycle; anything else is settled now.
             match steps[1] {
-                Some((at, step)) if at > last_half => self.land_next = Some((reg, step)),
+                Some((5, _)) => self.clocking.land_next = Some((reg, v)),
                 _ => self.ppu.settle(reg),
             }
             return;
         }
         self.tick();
-        if self.dma_active && (0xFE00..0xFEA0).contains(&addr) {
+        if addr == 0xFF0F && self.write_late(addr, v) {
             return;
         }
-        if self.ppu_locks && ((0xFE00..0xFEA0).contains(&addr) && self.ppu.oam_write_blocked()
+        if self.dma_active && (0xFE00..0xFF00).contains(&addr) {
+            return;
+        }
+        let mut addr = addr;
+        if self.dma_in_the_way(addr) && self.dma_takes_write(&mut addr, v) {
+            return;
+        }
+        if self.ppu_locks && ((0xFE00..self.oam_end()).contains(&addr) && self.ppu.oam_write_blocked()
             || (0x8000..0xA000).contains(&addr) && self.ppu.vram_write_blocked())
         {
             return;
         }
         self.raw_write(addr, v);
+    }
+
+    /// Where the lock on object memory ends: a Color has memory in the gap behind it too.
+    fn oam_end(&self) -> u16 {
+        if self.cgb_hardware { 0xFF00 } else { 0xFEA0 }
+    }
+
+    /// Which byte of a Color's spare memory an address in $FEA0-$FEFF is. A Game Boy has none
+    /// there, and neither has a Color from revision E on.
+    fn gap_index(&self, addr: u16) -> Option<usize> {
+        let low = usize::from(addr & 0xFF);
+        match self.ppu.cgb_rev {
+            _ if !self.cgb_hardware => None,
+            CgbRev::C => Some((low & !0x18) - 0xA0),
+            CgbRev::D if low >= 0xC0 => Some((low | 0xF0) - 0xA0),
+            CgbRev::D => Some(low - 0xA0),
+            CgbRev::E => None,
+        }
+    }
+
+    fn read_gap(&self, addr: u16) -> u8 {
+        match self.gap_index(addr) {
+            Some(at) => self.clocking.spare.get(at).copied().unwrap_or(0),
+            // The address's own middle digit, twice.
+            None if self.cgb_hardware => addr as u8 & 0xF0 | addr as u8 >> 4,
+            None => 0,
+        }
     }
 
     pub fn raw_read(&self, addr: u16) -> u8 {
@@ -777,7 +1137,7 @@ impl Bus {
             0xA000..=0xBFFF => self.cart.read_ram(addr),
             0xC000..=0xFDFF => self.wram[self.wram_index(addr)],
             0xFE00..=0xFE9F => self.ppu.oam[(addr - 0xFE00) as usize],
-            0xFEA0..=0xFEFF => 0x00,
+            0xFEA0..=0xFEFF => self.read_gap(addr),
             0xFF00 => self.joyp(),
             0xFF01 => self.sb,
             // A Game Boy has one cable speed, so only the start bit and the clock choice are
@@ -809,7 +1169,7 @@ impl Bus {
             // In Game Boy mode a Color still answers for the video bank, stuck on the first one.
             0xFF4F if self.cgb_hardware => 0xFE,
             0xFF55 if self.cgb => {
-                (self.hdma_blocks.wrapping_sub(1) & 0x7F) | if self.hdma_active { 0 } else { 0x80 }
+                (self.hdma_blocks.wrapping_sub(1) & 0x7F) | if self.hdma_active || self.clocking.hdma_on { 0 } else { 0x80 }
             }
             // The two palette pointers are the console's, so a Game Boy game on a Color reads
             // them back as its start-up code left them; the palettes behind them are not.
@@ -843,7 +1203,19 @@ impl Bus {
                 let i = self.wram_index(addr);
                 self.wram[i] = v;
             }
-            0xFE00..=0xFE9F => self.ppu.oam[(addr - 0xFE00) as usize] = v,
+            0xFE00..=0xFE9F => {
+                self.ppu.before_oam_changes();
+                self.ppu.oam[(addr - 0xFE00) as usize] = v;
+            }
+            0xFEA0..=0xFEFF => {
+                if let Some(at) = self.gap_index(addr) {
+                    let spare = &mut self.clocking.spare;
+                    if spare.len() <= at {
+                        spare.resize(at + 1, 0);
+                    }
+                    spare[at] = v;
+                }
+            }
             0xFF00 => {
                 self.joyp_select = v & 0x30;
                 if let Some(sgb) = self.sgb.as_mut() {
@@ -855,11 +1227,19 @@ impl Bus {
             0xFF50 if self.boot_on && v != 0 => self.boot_on = false,
             0xFF01 => self.sb = v,
             0xFF02 => {
+                // The port counts its bits from none again, and its clock starts afresh from low.
+                // If it was high, that is one bit more of the old transfer, already counted.
+                let early = self.clocking.serial_high && self.serial_bits > 0 && self.sc & 0x81 == 0x81;
+                self.serial_bits = 8;
+                if self.clocking.serial_high {
+                    self.serial_edge();
+                }
                 self.sc = v;
                 if v & 0x80 != 0 {
                     // Writing the start bit again part way through a byte starts it over, which
                     // is what the hardware's bit counter does.
                     self.serial_start();
+                    self.serial_bits -= u8::from(early);
                     // The test ROMs report through this port, and they do not all wait for the
                     // transfer to finish, so the log takes the byte as it is sent rather than
                     // when it lands.
@@ -873,18 +1253,12 @@ impl Bus {
                 }
             }
             0xFF04 => {
-                self.timer.write_div();
                 // A DIV write resets the system counter: the live 1 MHz phase flips
                 // (the sweep's reload reads it), and a switch-on after the write
                 // samples the trigger phase from it (see `Apu::div_written`).
                 self.apu.flip_lf_phase();
                 self.apu.div_written = true;
-                // DIV going to 0 drops the sequencer's bit at once if it was high.
-                if self.apu_div_bit {
-                    self.apu.frame_step();
-                    self.apu_div_bit = false;
-                    self.apu.div_high = false;
-                }
+                self.reset_div();
             }
             0xFF05 => self.timer.write_tima(v),
             0xFF06 => self.timer.write_tma(v),
@@ -912,20 +1286,21 @@ impl Bus {
                 }
             }
             0xFF46 => {
+                self.ppu.before_oam_changes();
                 self.dma_reg = v;
                 self.dma_src = u16::from(v) << 8;
-                if self.dma_src >= 0xE000 {
-                    self.dma_src -= 0x2000;
-                }
-                self.dma_prev_block = self.dma_active && self.dma_delay == 0;
-                self.dma_pos = 0;
+                self.dma_prev_block = self.dma_active && self.dma_pos != 0xA0;
+                self.dma_pos = 0xFF;
                 self.dma_active = true;
-                self.dma_delay = 2;
+                self.tell_ppu_dma();
+                if self.ppu.restat() {
+                    self.iflag |= INT_STAT;
+                }
             }
             0xFF47 => self.ppu.write_bgp(v),
             0xFF48 => self.ppu.obp0 = v,
             0xFF49 => self.ppu.obp1 = v,
-            0xFF4A => self.ppu.wy = v,
+            0xFF4A => self.ppu.write_wy(v),
             0xFF4B => self.ppu.wx = v,
             // KEY0: a Color's start-up code says here which mode the cartridge runs in - Game Boy
             // mode when bit 2 or 3 is set - and only it can: once it is unmapped this is locked.
@@ -935,7 +1310,10 @@ impl Bus {
                 self.ppu.cgb = colour;
             }
             0xFF4D if self.cgb => self.speed_prepare = v & 1 != 0,
-            0xFF4F if self.cgb => self.vbk = v & 1,
+            0xFF4F if self.cgb => {
+                self.vbk = v & 1;
+                self.ppu.clock.vram_bank = self.vbk;
+            }
             0xFF51 if self.cgb => {
                 self.hdma_src = (self.hdma_src & 0x00F0) | u16::from(v) << 8;
                 self.watch_hdma(0x51, v);
@@ -945,7 +1323,7 @@ impl Bus {
                 self.watch_hdma(0x52, v);
             }
             0xFF53 if self.cgb => {
-                self.hdma_dst = 0x8000 | (self.hdma_dst & 0x00F0) | u16::from(v & 0x1F) << 8;
+                self.hdma_dst = (self.hdma_dst & 0x00F0) | u16::from(v) << 8;
                 self.watch_hdma(0x53, v);
             }
             0xFF54 if self.cgb => {
@@ -954,41 +1332,25 @@ impl Bus {
             }
             0xFF55 if self.cgb => {
                 self.watch_hdma(0x55, v);
+                self.hdma_blocks = (v & 0x7F) + 1;
                 if self.hdma_active && v & 0x80 == 0 {
                     // Cancelled: FF55 then reads bit 7 set and the length just written
                     // (SameSuite hdma_lcd_off / hdma_mode0 read $80 after writing 0).
                     self.hdma_active = false;
-                    self.hdma_blocks = (v & 0x7F) + 1;
                     self.log(format!("HBlank DMA cancelled, LY {}", self.ppu.ly));
                 } else if v & 0x80 != 0 {
                     self.hdma_active = true;
-                    self.hdma_blocks = (v & 0x7F) + 1;
                     self.log(format!("HBlank DMA {:04X}->{:04X}, {} blocks, LY {}",
                         self.hdma_src, self.hdma_dst, self.hdma_blocks, self.ppu.ly));
                     // Started with the LCD off, or already inside an HBlank: one block goes
                     // straight away (SameSuite hdma_lcd_off, hdma_mode0).
-                    if !self.ppu.on() || (self.ppu.mode() == 0 && self.ppu.ly < 144) {
-                        self.hdma_block();
-                        self.hdma_blocks -= 1;
-                        if self.hdma_blocks == 0 {
-                            self.hdma_active = false;
-                        }
-                    }
+                    self.clocking.hdma_on = self.ppu.mode() == 0 && !self.ppu.at_line_start();
                 } else {
+                    // The whole copy at once, as soon as the next opcode is read.
+                    self.clocking.hdma_on = true;
                     self.log(format!("general DMA {:04X}->{:04X}, {} bytes, VBK {}, LY {}, PC {:02X}:{:04X}",
                         self.hdma_src, self.hdma_dst, (u16::from(v & 0x7F) + 1) * 16, self.vbk, self.ppu.ly,
                         self.trace_bank, self.trace_pc));
-                    // General DMA: all at once, the CPU stopped 8 M-cycles a block (16 at
-                    // double speed).
-                    let blocks = (v & 0x7F) + 1;
-                    for _ in 0..blocks {
-                        self.hdma_block();
-                        let stall = if self.double_speed { 16 } else { 8 };
-                        for _ in 0..stall {
-                            self.tick();
-                        }
-                    }
-                    self.hdma_blocks = 0; // FF55 reads $FF when done
                 }
             }
             // A Color's start-up code still reaches the palettes and the object order after it has
@@ -1007,6 +1369,36 @@ impl Bus {
             0xFFFF => self.ie = v,
             _ => {}
         }
+    }
+
+    /// The CPU has gone to an interrupt, whose request clears two ticks into the next M-cycle.
+    pub fn acknowledge(&mut self, bit: u8) {
+        self.clocking.ack |= 1 << bit;
+        self.irq_taken[usize::from(bit)] = self.irq_taken[usize::from(bit)].wrapping_add(1);
+    }
+
+    /// The interrupts asked for and switched on.
+    pub fn waiting(&self) -> u8 {
+        self.ie & self.iflag & 0x1F
+    }
+
+    /// A state from before the M-cycle's own work was saved (`Clocking`).
+    pub fn adopt_old_state(&mut self) {
+        self.clocking = Clocking::default();
+        self.start_serial_clock();
+        // The copy into OAM counted the bytes gone, and the M-cycles to wait before the first.
+        if self.dma_active {
+            self.dma_src = self.dma_src.wrapping_add(self.dma_pos);
+            if self.dma_delay == 2 {
+                self.dma_pos = 0xFF;
+            }
+        } else {
+            self.dma_pos = u16::from(DMA_OFF);
+        }
+        self.ppu.adopt_old_state();
+        self.ppu.clock.double = self.double_speed;
+        self.ppu.clock.vram_bank = self.vbk;
+        self.tell_ppu_dma();
     }
 
     /// Logs a change to FF51–FF55 that is not one of the two known good copies.
@@ -1045,46 +1437,46 @@ mod tests {
         b
     }
 
-    /// The table, as SameBoy's write-conflict model has it (and, for a Game Boy's LCDC first step
-    /// and SCY, as the Game Boy pictures measure it; .kiro/notes/docs/CBOY_EXACT_DRAWER.md).
+    /// The table, as SameBoy's write-conflict model has it (.kiro/notes/docs/CBOY_EXACT_DRAWER.md).
     #[test]
-    fn each_picture_register_lands_on_its_own_half_dot() {
+    fn each_picture_register_lands_on_its_own_tick() {
         let gb = bus(false);
-        assert_eq!(gb.landing(0xFF40, 0x91), [Some((4, Land::LcdcFirst(0x91))), Some((6, Land::Value(0x91)))]);
-        assert_eq!(gb.landing(0xFF42, 7), [Some((4, Land::Value(7))), None]);
-        assert_eq!(gb.landing(0xFF43, 7), [Some((4, Land::Value(7))), None]);
+        assert_eq!(gb.landing(0xFF40, 0x91), [Some((2, Land::LcdcFirst(0x91))), Some((3, Land::Value(0x91)))]);
+        assert_eq!(gb.landing(0xFF42, 7), [Some((2, Land::Value(7))), None]);
+        assert_eq!(gb.landing(0xFF43, 7), [Some((2, Land::Value(7))), None]);
         for reg in 0xFF47..=0xFF49 {
-            assert_eq!(gb.landing(reg, 0xE4), [Some((4, Land::Or(0xE4))), Some((6, Land::Value(0xE4)))]);
+            assert_eq!(gb.landing(reg, 0xE4), [Some((2, Land::Or(0xE4))), Some((3, Land::Value(0xE4)))]);
         }
-        assert_eq!(gb.landing(0xFF4B, 7), [Some((8, Land::Wx(7))), None]);
+        assert_eq!(gb.landing(0xFF4B, 7), [Some((4, Land::Wx(7))), None]);
         for reg in [0xFF41, 0xFF44, 0xFF45, 0xFF46, 0xFF4A] {
             assert_eq!(gb.landing(reg, 7), [None, None], "{reg:04X} lands at the end");
         }
         let mut cgb = bus(true);
         cgb.ppu.lcdc = 0x91;
-        assert_eq!(cgb.landing(0xFF40, 0x81), [Some((8, Land::TileSel(0x81))), None], "clearing tile select");
+        assert_eq!(cgb.landing(0xFF40, 0x81), [Some((4, Land::TileSel(0x81))), None], "clearing tile select");
         cgb.ppu.lcdc = 0x81;
-        assert_eq!(cgb.landing(0xFF40, 0x91), [Some((8, Land::TileSel(0x91))), None], "setting it");
+        assert_eq!(cgb.landing(0xFF40, 0x91), [Some((4, Land::TileSel(0x91))), None], "setting it");
         assert_eq!(cgb.landing(0xFF40, 0x83), [None, None]);
         for reg in 0xFF47..=0xFF49 {
-            assert_eq!(cgb.landing(reg, 0xE4), [Some((6, Land::Value(0xE4))), None]);
+            assert_eq!(cgb.landing(reg, 0xE4), [Some((3, Land::Value(0xE4))), None]);
         }
-        assert_eq!(cgb.landing(0xFF4B, 7), [Some((8, Land::Hold)), Some((9, Land::Value(7)))]);
+        assert_eq!(cgb.landing(0xFF4B, 7), [Some((4, Land::Hold)), Some((5, Land::Value(7)))]);
         for reg in [0xFF42, 0xFF43, 0xFF4A] {
             assert_eq!(cgb.landing(reg, 7), [None, None], "{reg:04X} lands at the end on a Color");
         }
         cgb.ppu.cgb_rev = CgbRev::E;
         for reg in 0xFF47..=0xFF49 {
-            assert_eq!(cgb.landing(reg, 0xE4), [Some((4, Land::Value(0xE4))), None], "a CGB D or later, a dot earlier");
+            assert_eq!(cgb.landing(reg, 0xE4), [Some((2, Land::Value(0xE4))), None], "a CGB D or later, a dot earlier");
         }
-        // In double speed the same CPU phase is half as far through the PPU's dots: the old
-        // dot numbers are the half-dots, and a Color's WX still lands one dot into the next
-        // M-cycle.
+        // In double speed the M-cycle is two dots: LCDC's middle bits and SCX take effect on the
+        // first of them, and WX no longer waits for the next M-cycle.
         cgb.double_speed = true;
         cgb.ppu.lcdc = 0x91;
-        assert_eq!(cgb.landing(0xFF40, 0x81), [Some((4, Land::TileSel(0x81))), None]);
+        assert_eq!(cgb.landing(0xFF40, 0x01), [Some((2, Land::TileSel(0x81))), Some((4, Land::Value(0x01)))]);
+        assert_eq!(cgb.landing(0xFF40, 0x90), [Some((2, Land::Value(0x91))), Some((4, Land::Value(0x90)))]);
+        assert_eq!(cgb.landing(0xFF43, 7), [Some((2, Land::Value(7))), None]);
         assert_eq!(cgb.landing(0xFF47, 0xE4), [Some((2, Land::Value(0xE4))), None], "a CGB D or later in double speed");
-        assert_eq!(cgb.landing(0xFF4B, 7), [Some((4, Land::Hold)), Some((5, Land::Value(7)))]);
+        assert_eq!(cgb.landing(0xFF4B, 7), [None, None]);
         cgb.ppu.cgb_rev = CgbRev::C;
         assert_eq!(cgb.landing(0xFF47, 0xE4), [Some((3, Land::Value(0xE4))), None], "a CGB C in double speed");
     }
@@ -1114,18 +1506,15 @@ mod tests {
         }
     }
 
-    /// A Color's WX write in double speed still lands one dot into the next M-cycle, through
-    /// the half-dot steps: held at the end of its own M-cycle, then settled on the next one's
-    /// first PPU tick.
+    /// A Color's WX write in double speed lands at the end of its own M-cycle, where one at
+    /// normal speed is still a dot away.
     #[test]
-    fn a_colour_wx_write_in_double_speed_lands_one_dot_into_the_next_m_cycle() {
+    fn a_colour_wx_write_in_double_speed_lands_at_the_end_of_its_m_cycle() {
         let mut b = bus(true);
         b.double_speed = true;
         b.write(0xFF4B, 0x5A);
-        assert_eq!(b.raw_read(0xFF4B), 0x5A, "the register itself changed at the end of its M-cycle");
-        assert_eq!(b.ppu.drawer_sees(0x4B), 0, "still the old one for a dot");
-        b.tick();
-        assert_eq!(b.ppu.drawer_sees(0x4B), 0x5A, "settled one dot into the next M-cycle");
+        assert_eq!(b.raw_read(0xFF4B), 0x5A);
+        assert_eq!(b.ppu.drawer_sees(0x4B), 0x5A);
     }
 
     /// What lands at each step: a Game Boy palette's old-OR-new dot, the first LCDC step's mix of

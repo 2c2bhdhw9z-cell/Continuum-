@@ -57,6 +57,9 @@ pub struct WaitLoop {
     pub skipped: u64,
 }
 
+/// Marks the timing block of a save state (`GameBoy::save_state`).
+const TIMING_MAGIC: &[u8; 4] = b"TIME";
+
 /// The longest loop watched, in instructions.
 const WAIT_LOOP_MAX: usize = 16;
 
@@ -132,6 +135,9 @@ impl GameBoy {
             (Model::Agb, true) => {
                 c.f = 0x00;
                 c.b = 0x01;
+                // One more instruction than a Color's.
+                gb.bus.ppu.hand_over(144, 172);
+                gb.bus.timer.counter = 0x1EA0;
             }
             (Model::Cgb | Model::Agb, false) => {
                 // B is the title sum the start-up code looked the game up by, when the game is
@@ -143,6 +149,8 @@ impl GameBoy {
                 // The CGB boot ROM spends longer on a DMG cartridge (palette pick); DIV after it
                 // (Mooneye boot_div-cgbABCDE, boot_div-A).
                 gb.bus.timer.counter = 0x2674;
+                // As much further on in the picture as DIV is than for a Color game.
+                gb.bus.ppu.hand_over(148, 352);
                 if model == Model::Agb {
                     // An Advance's start-up code ends with one more `inc b`, and its flags are
                     // that instruction's: zero when B wraps, half-carry out of the low four bits.
@@ -150,6 +158,7 @@ impl GameBoy {
                     c.b = b.wrapping_add(1);
                     c.f = (if c.b == 0 { 0x80 } else { 0 }) | (if b & 0x0F == 0x0F { 0x20 } else { 0 });
                     gb.bus.timer.counter = 0x2678;
+                    gb.bus.ppu.hand_over(148, 356);
                 }
                 // It is still Color hardware, so the registers the console owns stay readable,
                 // holding what its start-up code left: neither half of the pad selected, and the
@@ -194,6 +203,7 @@ impl GameBoy {
             gb.bus.ppu.cgb_rev = crate::ppu::CgbRev::E;
         }
         gb.console = console;
+        gb.bus.start_serial_clock();
         Ok(gb)
     }
 
@@ -203,7 +213,9 @@ impl GameBoy {
     pub fn set_cgb_revision_0(&mut self) {
         if self.bus.timer.counter == 0x2674 {
             self.bus.timer.counter = 0x2880;
+            self.bus.ppu.hand_over(149, 420);
         }
+        self.bus.start_serial_clock();
         self.bus.apu.rev_b_length = true;
     }
 
@@ -281,10 +293,15 @@ impl GameBoy {
             // The CGB boot ROM leaves every background palette white; objects too, here.
             bus.ppu.bg_pal = vec![0xFF, 0x7F].repeat(32);
             bus.ppu.obj_pal = vec![0xFF, 0x7F].repeat(32);
+            // Its start-up code ends 168 dots into VBlank (Gambatte display_startstate) with DIV
+            // about to step (Gambatte div/start_inc).
+            bus.ppu.hand_over(144, 168);
+            bus.timer.counter = 0x1E9C;
             Cpu::cgb()
         } else {
             Cpu::default()
         };
+        bus.start_serial_clock();
         GameBoy { cpu, bus, compat: None, console: Model::Auto, wait: WaitLoop::default() }
     }
 
@@ -369,18 +386,26 @@ impl GameBoy {
         let mut skipped = 0;
         'turns: loop {
             for (cpu, m) in &turn {
-                let irq = cpu.ime && self.bus.ie & self.bus.iflag & 0x1F != 0;
                 let frame_done = self.bus.ppu.frame_ready
                     || self.bus.cycles - start >= FRAME_CYCLES * 2
                     || (!self.bus.ppu.on() && self.bus.cycles - start >= FRAME_CYCLES);
-                if irq || frame_done {
+                if frame_done {
                     self.cpu = cpu.clone();
                     break 'turns;
                 }
-                for _ in 0..*m {
+                // The CPU looks for interrupts once the opcode's own M-cycle has run.
+                self.bus.tick();
+                skipped += 1;
+                if cpu.ime && self.bus.waiting() != 0 {
+                    self.cpu = cpu.clone();
+                    self.cpu.pause.ran = true;
+                    self.cpu.step(&mut self.bus);
+                    break 'turns;
+                }
+                for _ in 1..*m {
                     self.bus.tick();
                 }
-                skipped += u64::from(*m);
+                skipped += u64::from(*m) - 1;
             }
         }
         self.wait.last = turn;
@@ -398,6 +423,9 @@ impl GameBoy {
         // Added after the layout above was fixed, so it comes after it and a state made before
         // it still loads: the sound chip, modelled tick by tick.
         out.extend(bincode::serialize(&self.bus.apu.chip).unwrap_or_default());
+        // And after that, where every part of the machine is within its M-cycle and its line.
+        out.extend(TIMING_MAGIC);
+        out.extend(bincode::serialize(&(&self.bus.ppu.clock, &self.bus.clocking, &self.cpu.pause)).unwrap_or_default());
         // A BESS footer, so another BESS-compliant emulator can read this state as a
         // portable best-effort state (its CORE block points at the raw buffers above).
         // The native decoder ignores trailing bytes, so an older cBoy loads it too.
@@ -429,8 +457,13 @@ impl GameBoy {
         };
         let mut next: GameBoy = crate::state_decode(&data[8..])?;
         let used = 8 + bincode::serialized_size(&next).map_err(|e| e.to_string())? as usize;
+        let mut timing = None;
         match data.get(used..).filter(|rest| !rest.is_empty()) {
-            Some(rest) => next.bus.apu.chip = crate::state_decode(rest)?,
+            Some(rest) => {
+                next.bus.apu.chip = crate::state_decode(rest)?;
+                let used = bincode::serialized_size(&next.bus.apu.chip).map_err(|e| e.to_string())? as usize;
+                timing = rest.get(used..).and_then(|r| r.strip_prefix(&TIMING_MAGIC[..]));
+            }
             // An older state: the sound channels carry over from the way they were saved then.
             None => next.bus.apu.adopt_legacy(),
         }
@@ -456,6 +489,10 @@ impl GameBoy {
         next.bus.ppu.no_sprite_limit = self.bus.ppu.no_sprite_limit;
         next.bus.ppu.layers = self.bus.ppu.layers;
         next.bus.boot_buttons = self.bus.boot_buttons;
+        match timing {
+            Some(t) => (next.bus.ppu.clock, next.bus.clocking, next.cpu.pause) = crate::state_decode(t)?,
+            None => next.bus.adopt_old_state(),
+        }
         next.compat = self.compat;
         next.console = self.console;
         next.wait.on = self.wait.on;
@@ -1122,7 +1159,12 @@ mod tests {
         let mut dmg = GameBoy::with_model(vec![0u8; 0x8000], Model::Dmg, None).unwrap();
         dmg.bus.write(0xFF02, 0x81);
         assert_eq!(dmg.bus.raw_read(0xFF02) & 0x02, 0x02, "no fast-cable bit on a Game Boy");
-        assert_eq!(took(&mut dmg), slow_took);
+        // The cable's clock runs whether a byte is on it or not, so the first of the eight bits is
+        // cut short by however much of it had gone by.
+        let bit = crate::bus::SERIAL_BYTE_CYCLES / 8;
+        for took in [took(&mut dmg), slow_took] {
+            assert!(took > 7 * bit && took <= 8 * bit + 4, "{took} ticks");
+        }
     }
 
     /// A save state taken with a byte half way down the cable does not carry the half-shifted
@@ -1155,17 +1197,21 @@ mod tests {
         for _ in 0..3 {
             gb.cpu.step(&mut gb.bus);
         }
-        // The STOP armed the switch, but the speed only toggles when the 2050
-        // M-cycle halt ends — the CPU is halted, not switched, until then.
+        // The console changes speed a few ticks into the switch, and the CPU sleeps through the
+        // rest of it.
         assert!(!gb.bus.double_speed);
-        assert_eq!(gb.cpu.speed_halt, 2050);
-        for _ in 0..2050 {
+        assert_eq!(gb.cpu.speed_halt, crate::cpu::SPEED_SWITCH);
+        gb.cpu.step(&mut gb.bus);
+        gb.cpu.step(&mut gb.bus);
+        assert!(gb.bus.double_speed);
+        for _ in 2..crate::cpu::SPEED_SWITCH {
             gb.cpu.step(&mut gb.bus);
         }
-        assert!(gb.bus.double_speed);
         assert_eq!(gb.cpu.speed_halt, 0);
         assert_eq!(gb.bus.raw_read(0xFF4D), 0xFE);
-        // At double speed a frame takes twice the CPU M-cycles.
+        // At double speed a frame takes twice the CPU M-cycles (counted from the end of the one
+        // the switch came in).
+        gb.run_frame();
         let before = gb.bus.cycles;
         gb.run_frame();
         gb.run_frame();
@@ -1217,17 +1263,23 @@ mod tests {
         b.raw_write(0xFF54, 0x00);
         let t0 = b.cycles;
         b.raw_write(0xFF55, 0x01); // GDMA, 2 blocks
-        assert_eq!(b.cycles - t0, 16 * 4);
+        assert_eq!(b.ppu.vram[0x100], 0, "asked for");
+        b.run_hdma(); // as the CPU does once it has read the next opcode
+        assert_eq!(b.cycles - t0, 16 * 4 + 4);
         assert_eq!(b.ppu.vram[0x100], 1);
         assert_eq!(b.ppu.vram[0x11F], 0x20);
         assert_eq!(b.raw_read(0xFF55), 0xFF);
-        // HDMA: one block per HBlank.
+        // HDMA: one block per HBlank, and the game starts in VBlank.
+        while b.ppu.ly != 0 {
+            b.tick();
+        }
         b.raw_write(0xFF53, 0x02);
         b.raw_write(0xFF54, 0x00);
         b.raw_write(0xFF55, 0x81); // 2 blocks
         assert_eq!(b.raw_read(0xFF55), 0x01);
         for _ in 0..(456 * 3 / 4) {
             b.tick();
+            b.run_hdma();
         }
         assert_eq!(b.raw_read(0xFF55), 0xFF);
         assert_eq!(b.ppu.vram[0x200], 0x21);
@@ -1257,6 +1309,7 @@ mod tests {
         b.raw_write(0xFF53, 0x08);
         b.raw_write(0xFF54, 0x00);
         b.raw_write(0xFF55, 0x82); // HBlank DMA, 3 blocks
+        b.run_hdma();
         assert_eq!(b.ppu.vram[0x800], 0x80);
         assert_eq!(b.ppu.vram[0x80F], 0x8F);
         assert_eq!(b.ppu.vram[0x810], 0x00, "only one block with the LCD off");

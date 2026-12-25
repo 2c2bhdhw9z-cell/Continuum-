@@ -44,13 +44,22 @@ if [ ! -d mts ]; then
     && python3 -c 'import tarfile,os; t=tarfile.open("mts.tar.xz"); t.extractall("mts-x"); d=os.listdir("mts-x")[0]; os.rename("mts-x/"+d,"mts"); os.rmdir("mts-x")' \
     && rm mts.tar.xz || echo "mooneye download failed (optional)"
 fi
-# gbmicrotest (aappleby/GBMicrotest, MIT): cycle-exact register/PPU/CPU microtests, reporting
-# through HRAM $FF80-$FF82. Prebuilt in c-sp/game-boy-test-roms v7.0; only that folder is kept.
-# Pinned: the pass list in tests/roms.rs (GBMICROTEST_PASSING) belongs to this release.
-if [ ! -d gbmicrotest ]; then
+# From c-sp/game-boy-test-roms v7.0, which has them prebuilt with their reference pictures:
+# - gbmicrotest (aappleby/GBMicrotest, MIT): cycle-exact register/PPU/CPU microtests, reporting
+#   through HRAM $FF80-$FF82. Pinned: GBMICROTEST_PASSING in tests/roms.rs.
+# - gambatte (sinamas and the pokemon-speedrunning fork, GPL-2.0): some 3,500 timing tests whose
+#   answers were read off a real Game Boy and a real Color. Pinned: FLOOR in tests/gambatte.rs.
+# - age-test-roms and the picture suites. Pinned: AGE_PASSING and SCREENSHOT_PASSING.
+# The pinned lists belong to this release.
+CSP="gbmicrotest gambatte age-test-roms cgb-acid-hell bully turtle-tests scribbltests strikethrough mbc3-tester"
+missing=""
+for d in $CSP; do [ -d "$d" ] || missing="$missing $d/*"; done
+if [ -n "$missing" ]; then
+  set -f # the patterns are unzip's
   curl -fsSL https://github.com/c-sp/game-boy-test-roms/releases/download/v7.0/game-boy-test-roms-v7.0.zip -o gb-test-roms-v7.zip \
-    && unzip -oq gb-test-roms-v7.zip "gbmicrotest/*" \
-    && rm gb-test-roms-v7.zip || { rm -rf gbmicrotest gb-test-roms-v7.zip; echo "gbmicrotest download failed (optional)"; }
+    && unzip -oq gb-test-roms-v7.zip $missing || { rm -rf $CSP; echo "c-sp test ROMs download failed (optional)"; }
+  set +f
+  rm -f gb-test-roms-v7.zip
 fi
 # FuzzARM (DenSinH/FuzzARM, MIT): random ARM/Thumb instruction test ROMs, prebuilt in the
 # repo. ARMWrestler (destoer/armwrestler-gba-fixed, MIT) is menu-driven, so it is fetched for
