@@ -5,6 +5,7 @@
   their contents, the picture is drawn as the beam goes and the sound follows each write exactly.
 - **cAtari:** the sound chip works the way the real one does inside, the picture is drawn as the beam
   goes, and the console's slow moments are there.
+- **cArcade:** Radar Scope plays, with its moving grid, stars and its own sounds.
 - The cArcade and cGC items of 31 October just below are on master now, with their tests passing.
   Its cBoy item is replaced by the newer cBoy work.
 
@@ -16,7 +17,7 @@
 - **cArcade:** eight more Donkey Kong-board sets play: Junior King, Donkey King Jr., Up Maguila,
   two high-score kits and three Donkey Kong II/Braze sets. Their pictures match MAME 0.289 for
   all 860 checked frames; Braze EEPROM saves through Restart. The app routes all eight names to
-  cArcade. Pushed in `199a140` with `[skip ci]`. Radar Scope is still being finished.
+  cArcade. Pushed in `199a140` with `[skip ci]`. Radar Scope came on 25 December.
 - **cGC:** slots A and B now work independently, with 59, 251 or 1019-block cards chosen in Core
   settings. Slot A keeps the existing 251-block `.srm` default. Slot B defaults empty and saves as
   `.gcb`; backup/sync and Wi-Fi carry it. A capacity change keeps the old image before replacing

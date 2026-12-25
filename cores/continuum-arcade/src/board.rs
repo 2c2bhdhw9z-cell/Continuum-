@@ -395,6 +395,12 @@ mod tests {
             assert_eq!((p.in0, p.in1, p.in2, p.dsw0), (0x0A, 0x18, 0x44, 0x80), "{name}");
             assert!(dk.four_way, "{name}");
         }
+        // Radar Scope: the same ports, with a stick that only goes left and right.
+        let rs = crate::sets::find("radarscp").unwrap();
+        let mut c = Controls::default();
+        c.players[0] = Player { up: true, left: true, buttons: [true; 6], coin: true, ..Player::default() };
+        let p = DkongBoard::ports(rs, &c, &rest(rs));
+        assert_eq!((p.in0, p.in1, p.in2, p.dsw0), (0x12, 0x00, 0xC0, 0x80));
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod mcs48;
 pub mod namco_wsg;
 pub mod options;
 pub mod pacman;
+pub mod radarscp;
 mod set_list;
 pub mod sets;
 pub mod sevenz;

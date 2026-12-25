@@ -109,6 +109,8 @@ pub fn cases() -> Vec<Case> {
         Case { name: "jrking", main: "dkjr", sound: None, set: "jrking", variant: Variant::DonkeyKongJr, frames: 220, events: vec![], ports: jr_rest() },
         Case { name: "dkongx", main: "tiles", sound: None, set: "dkongx", variant: Variant::DonkeyKongBrazeBanked, frames: 200, events: vec![], ports: dk_rest() },
         Case { sound: Some("dksnd"), ..dk("dksound", 700) },
+        Case { set: "radarscp", variant: Variant::RadarScope, ..dk("radar", 300) },
+        Case { sound: Some("dksnd"), set: "radarscp", variant: Variant::RadarScope, ..dk("radsound", 560) },
         Case { sound: Some("jrsnd"), set: "dkongjr", variant: Variant::DonkeyKongJr, ports: jr_rest(), ..dk("jrsound", 760) },
     ]
 }
@@ -149,6 +151,28 @@ fn input_script() -> Vec<(u32, Event)> {
 /// The tune ROM: a pattern of our own (the same as tests/mcs48's).
 pub fn tune_rom() -> Vec<u8> {
     (0..2048usize).map(|i| ((i * 37 + (i >> 8) * 101 + 11) & 0xFF) as u8).collect()
+}
+
+/// Radar Scope's table of a pattern of our own: on each line up to five places, one star among
+/// grid points, then an entry past the line's end; its second half the same way round on other places.
+pub fn radar_table() -> Vec<u8> {
+    let half = |k: usize| {
+        let mut t = Vec::new();
+        let mut line = 0;
+        while t.len() < 0x400 {
+            let n = 1 + (line * k) % 5;
+            let step = 60 / n;
+            for i in 0..n {
+                let place = 1 + i * step + (line * (k + 2) + i * 5) % step;
+                t.push(place as u8 | if (line + i * 3) % 4 == 0 { 0x80 } else { 0 });
+            }
+            t.push(0x7F);
+            line += 1;
+        }
+        t.truncate(0x400);
+        t
+    };
+    [half(3), half(7)].concat()
 }
 
 fn sound_program(case: &Case, len: usize) -> Vec<u8> {
@@ -262,6 +286,21 @@ pub fn files(case: &Case) -> Vec<(String, Vec<u8>)> {
             add("djr1-c-2f.2f", &proms[0x100..0x200]);
             add("djr1-v-2n.2n", &proms[0x200..0x300]);
         }
+        "radarscp" => {
+            for (i, n) in ["trs2c5fd", "trs2c5gd", "trs2c5hd", "trs2c5kd"].iter().enumerate() {
+                add(n, &main[i * 0x1000..(i + 1) * 0x1000]);
+            }
+            add("trs2s3i", &sound_program(case, 0x800));
+            add("trs2v3gc", &tiles[..0x800]);
+            add("trs2v3hc", &tiles[0x1000..0x1800]);
+            for (i, n) in ["trs2v3dc", "trs2v3cc", "trs2v3bc", "trs2v3ac"].iter().enumerate() {
+                add(n, &sprites[i * 0x800..(i + 1) * 0x800]);
+            }
+            add("trs2v3ec", &radar_table());
+            add("rs2-x.xxx", &proms[..0x100]);
+            add("rs2-c.xxx", &proms[0x100..0x200]);
+            add("rs2-v.1hc", &proms[0x200..0x300]);
+        }
         "dkingjr" | "maguila" => {
             let mag = case.set == "maguila";
             jr_main_files(&mut add, &main,
@@ -307,7 +346,7 @@ pub fn roms(case: &Case) -> Roms {
         let p = sound_program(case, 0x800);
         let mut s = p.clone();
         s.extend_from_slice(&p);
-        s.extend_from_slice(&tune_rom());
+        s.extend_from_slice(&if case.set == "radarscp" { vec![0; 0x800] } else { tune_rom() });
         let mut t = tiles[..0x800].to_vec();
         t.extend_from_slice(&tiles[0x1000..0x1800]);
         (s, t)
@@ -315,7 +354,8 @@ pub fn roms(case: &Case) -> Roms {
     let sprites = case_sprites(case);
     let braze = if case.set == "dkongx" { braze_encrypted(&main) } else { Vec::new() };
     proms.resize(0x300, 0);
-    Roms { program, sound, tiles, sprites, proms, braze }
+    let radar = if case.set == "radarscp" { radar_table() } else { Vec::new() };
+    Roms { program, sound, tiles, sprites, proms, braze, radar }
 }
 
 fn apply(ports: &mut Ports, e: Event) {
@@ -484,7 +524,18 @@ pub fn run_mame(mame: &Path, case: &Case) -> MameRun {
     assert!(!log.contains("LUA ERROR"), "MAME's Lua script failed:\n{log}");
     let wav = fs::read(work.join("sound.wav")).unwrap_or_else(|_| panic!("MAME wrote no sound:\n{log}"));
     let data = wav.windows(4).position(|w| w == b"data").expect("a WAV data chunk") + 8;
-    let audio: Vec<i16> = wav[data..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+    let mut audio: Vec<i16> = wav[data..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+    if wav[22] == 2 {
+        // An older MAME (0.264, which made Radar Scope's reference; run with -nocompressor): the
+        // same sound on both channels, a sample later than 0.289's and on a small constant, which
+        // the first quiet samples show.
+        audio = audio.chunks_exact(2).map(|c| c[0]).collect();
+        let quiet = audio[2];
+        audio.remove(1);
+        for s in &mut audio[1..] {
+            *s = s.saturating_sub(quiet);
+        }
+    }
     let video = (0..case.frames as usize)
         .map(|k| read_png(&work.join("snap").join(format!("f{k:05}.png"))))
         .collect();

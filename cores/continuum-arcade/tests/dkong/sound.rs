@@ -63,6 +63,14 @@ pub fn kind(case: &Case, seg: u8) -> Kind {
             4..=16 => Kind::Digital,
             _ => Kind::Analogue,
         },
+        // Radar Scope's reference is from MAME 0.264, which places the DAC's steps up to a sample
+        // away from where 0.289 (and so cArcade) does: with the DAC sounding, by its tone and
+        // level. The analogue effects match it sample for sample.
+        "radsound" => match seg {
+            0..=2 | 13 => Kind::Tone,
+            14 => Kind::Analogue,
+            _ => Kind::Digital,
+        },
         _ => Kind::Digital,
     }
 }

@@ -31,6 +31,15 @@
 //! - Fall: a fourth oscillator, gated by the latch.
 //! - The five are mixed through 150, 100, 20, 47 and 47 kΩ, then a coupling capacitor.
 //!
+//! Radar Scope (MAME's radarscp): latch 6H bits 0, 1, 2 and 7 start four effects, bit 6 runs two of
+//! their parts.
+//! - Bit 0: a 555 a CD4049 oscillator sweeps, running while bit 6 is set, chops an envelope.
+//! - Bits 1 and 2: noise divided by four and by eight (the divider runs while bit 6 is set), each
+//!   through an envelope's diode gate.
+//! - Bit 7: a second swept 555 switches a slow CD4049 sine on and off.
+//! - The four and the DAC (its volume at 35%) are mixed through 10 kΩ each into 10 kΩ, then the same
+//!   transistor amplifier.
+//!
 //! The oscillators' frequencies follow MAME's fit of the 74LS624 to measured chips, and MAME's
 //! approximations of the 555 and the CD4049 (their outputs averaged over each sample).
 
@@ -317,12 +326,17 @@ impl InverterOsc {
     }
 
     fn step(&mut self) -> f64 {
+        self.step_gates().1
+    }
+
+    /// One sample: the first inverter's output (nearly a sine when it oscillates slowly) and the
+    /// last's.
+    fn step_gates(&mut self) -> (f64, f64) {
         let mut vi = self.v_cap + self.v_g2;
+        let g1 = self.gate(vi);
         let (g2, g3) = if self.two {
-            let g3 = self.gate(vi);
-            (self.gate(g3), g3)
+            (self.gate(g1), g1)
         } else {
-            let g1 = self.gate(vi);
             let g2 = self.gate(g1);
             (g2, self.gate(g2))
         };
@@ -345,7 +359,7 @@ impl InverterOsc {
         };
         self.v_cap += d;
         self.v_g2 = g2;
-        g3
+        (g1, g3)
     }
 }
 
@@ -402,6 +416,14 @@ impl Astable {
     fn new(r1: f64, r2: f64, c: f64) -> Astable {
         let (tc, td) = ((r1 + r2) * c, r2 * c);
         Astable { v_cap: 0.0, high: true, out: 0.0, t_charge: tc, t_discharge: td, exp_charge: 1.0 - keep(tc), exp_discharge: 1.0 - keep(td) }
+    }
+
+    /// Its reset pin held low: the output low, the capacitor empty.
+    fn hold(&mut self) -> f64 {
+        self.v_cap = 0.0;
+        self.high = true;
+        self.out = 0.0;
+        0.0
     }
 
     fn step(&mut self, cv: f64) -> f64 {
@@ -829,6 +851,113 @@ impl DkCircuit {
     }
 }
 
+/// Radar Scope's (MAME's radarscp).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct RadarCircuit {
+    noise: Noise,
+    count: u32,
+    last_noise: bool,
+    noise2_env: Envelope,
+    noise2_gate: TwoWay,
+    noise2_out: Integrator,
+    noise1_env: Envelope,
+    noise1_gate: TwoWay,
+    noise1_out: Integrator,
+    chop_osc: InverterOsc,
+    chop_cv: Mixer,
+    chop_555: Astable,
+    chop_env: Envelope,
+    chop_out: HighPass,
+    tone_osc: InverterOsc,
+    tone_cv: Mixer,
+    tone_555: Astable,
+    tone_sine: InverterOsc,
+    tone_smooth: Integrator,
+    tone_out: HighPass,
+    decay: Decay,
+    dac_filter: LowPass,
+    mixer: Mixer,
+    amp: Integrator,
+    couple: HighPass,
+}
+
+impl RadarCircuit {
+    fn new() -> RadarCircuit {
+        // A 555's control pin sees 5 kΩ to the supply and 10 kΩ to ground, with 10 kΩ more to
+        // ground on the board.
+        let control = |r: f64| Mixer::new(&[r, 5.0 * K, parallel(10.0 * K, 10.0 * K)], 0.0, 3.3 * U, 0.0);
+        RadarCircuit {
+            noise: Noise::new(24, 10, 23, false, 3_072_000.0 / 16.0 / 12.0 / 2.0 / 2.0),
+            count: 0,
+            last_noise: false,
+            noise2_env: Envelope::new(10.0 * K, 0.0, 0.0, 20.0 * K, 1.0 * U, 5.0),
+            noise2_gate: TwoWay::new(5.0, 110.0 * K, 0.0, 10.0 * K, 22.0 * U),
+            noise2_out: Integrator::new(750.0, parallel(7.1 * K, 4.7 * K), 0.0, 1.0 * U, 5.0, true),
+            noise1_env: Envelope::new(10.0 * K, 0.0, 0.0, 10.0 * K, 1.0 * U, 5.0),
+            noise1_gate: TwoWay::new(5.0, 110.0 * K, 0.0, 10.0 * K, 10.0 * U),
+            noise1_out: Integrator::new(150.0, parallel(7.1 * K, 4.7 * K), 0.0, 1.0 * U, 5.0, true),
+            chop_osc: InverterOsc::new(4.3 * K, 43.0 * K, 3.3 * U, true),
+            chop_cv: control(13.2 * K),
+            chop_555: Astable::new(47.0 * K, 27.0 * K, 10.0 * N),
+            chop_env: Envelope::new(1.0 * K, 4.7 * K, 1.0 * K, 1.0 * K, 47.0 * U, 5.0),
+            chop_out: HighPass::new(11.2 * K, 4.7 * U, 0.0),
+            tone_osc: InverterOsc::new(2.0 * K, 20.0 * K, 1.0 * U, true),
+            tone_cv: control(1_330.0),
+            tone_555: Astable::new(47.0 * K, 27.0 * K, 33.0 * N),
+            tone_sine: InverterOsc::new(18.0 * K, 3.3e6, 22.0 * U, false),
+            tone_smooth: Integrator::new(1.0 * K, 1.0 * K, 0.0, 22.0 * U, 5.0, true),
+            tone_out: HighPass::new(9.0 * K, 1.0 * U, 0.0),
+            decay: Decay::default(),
+            dac_filter: LowPass::sallen_key(5.6 * K, 5.6 * K, 22.0 * N, 10.0 * N),
+            mixer: Mixer::new(&[10.0 * K; 5], 10.0 * K, 0.0, 1.0 * U),
+            amp: Integrator::new(0.0, 150.0, 1_000.0, 33.0 * U, 5.0, false),
+            couple: HighPass::new(1.0 * K, 33.0 * U, 0.0),
+        }
+    }
+
+    /// One sample, in volts at the speaker's input; `latch` is latch 6H.
+    fn step(&mut self, latch: u8, dac: u8, decay_on: bool) -> f64 {
+        let on = |bit: u8| latch >> bit & 1 != 0;
+        let inv = |bit: u8| f64::from(u8::from(!on(bit)));
+        // The noise and its divider (a 74LS161 bit 6 clears).
+        let nb = self.noise.step() != 0.0;
+        if !on(6) {
+            self.count = 0;
+        } else if nb && !self.last_noise {
+            self.count = (self.count + 1) & 15;
+        }
+        self.last_noise = nb;
+        let by = |bit: u32| if self.count >> bit & 1 != 0 { 5.0 } else { 0.0 };
+        let gate = |g: f64, x: f64| (g - 0.4).max(x - 0.8).max(0.0);
+        let e = self.noise2_env.step(inv(2), 0.0);
+        let g = self.noise2_gate.step(e > 0.6);
+        let noise2 = self.noise2_out.step(gate(g, by(2))) * 5.1 / 7.1;
+        let e = self.noise1_env.step(inv(1), 0.0);
+        let g = self.noise1_gate.step(e > 0.6);
+        let noise1 = self.noise1_out.step(gate(g, by(1))) * 5.1 / 7.1;
+        // Bit 0: the swept 555 chops the envelope.
+        let o = self.chop_osc.step();
+        let cv = self.chop_cv.step(&[o, 5.0, 0.0]);
+        let tone = if on(6) { self.chop_555.step(cv) } else { self.chop_555.hold() };
+        let e = self.chop_env.step(inv(0), tone);
+        let chop = self.chop_out.step(e) * 0.5;
+        // Bit 7: the sine, let through while the second swept 555 is below 2.5 V.
+        let o = self.tone_osc.step();
+        let sine = self.tone_sine.step_gates().0;
+        let cv = self.tone_cv.step(&[o, 5.0, 0.0]);
+        let tone = if on(7) { self.tone_555.step(cv) } else { self.tone_555.hold() };
+        let v = self.tone_smooth.step(sine);
+        let tone = self.tone_out.step(if on(7) && tone < 2.5 { v } else { 0.0 }) * 3.9 / 9.0;
+        // The DAC: 5 V full scale, its decay, the low-pass, VR2 at 35%.
+        let d = self.decay.step(decay_on, 10.0 * K * 10.0 * U);
+        let v = f64::from(dac) * 5.0 / 256.0 * (f64::from(u8::from(!decay_on)) + d);
+        let dac = self.dac_filter.step(v) * 0.35;
+        let m = self.mixer.step(&[chop, noise1, noise2, tone, dac]);
+        let a = self.amp.step(m + 5.0 * 43.0 / 143.0);
+        self.couple.step(a)
+    }
+}
+
 /// Donkey Kong Jr.'s (MAME's dkongjr).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct JrCircuit {
@@ -946,6 +1075,7 @@ impl JrCircuit {
 enum Circuit {
     Dk(Box<DkCircuit>),
     Jr(Box<JrCircuit>),
+    Radar(Box<RadarCircuit>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -971,8 +1101,13 @@ impl Sound {
         }
     }
 
+    /// Radar Scope's.
+    pub fn radar_scope() -> Sound {
+        Sound { circuit: Circuit::Radar(Box::new(RadarCircuit::new())), ..Sound::new(false) }
+    }
+
     pub fn reset(&mut self) {
-        *self = Sound::new(self.jr);
+        *self = if matches!(self.circuit, Circuit::Radar(_)) { Sound::radar_scope() } else { Sound::new(self.jr) };
     }
 
     pub fn set(&mut self, input: Input) {
@@ -1000,6 +1135,8 @@ impl Sound {
                 // Full scale at 1.18 V, and the route at 0.5.
                 c.step(s, self.sound9, self.dac, self.decay_on) / 1.18 * 0.5
             }
+            // MAME's output gain (32767 / 5 x 3) and its route to the speaker (0.7).
+            Circuit::Radar(c) => c.step(self.latch, self.dac, self.decay_on) * 3.0 / 5.0 * 0.7,
         }
     }
 }

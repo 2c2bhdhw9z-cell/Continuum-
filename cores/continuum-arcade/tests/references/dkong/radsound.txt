@@ -1,0 +1,3117 @@
+# radsound: MAME 0.264 running set radarscp with cArcade's test programs radsound (Z80) and dksnd (8035), 560 frames.
+# video: each frame's picture, FNV-1a 64 of 224 x 256 0x00RRGGBB little-endian u32s.
+# trace: MAME's 8035 trace (as tests/dkong writes ours), its first line and how many lines
+# fall in the run, then a hash of each 1024 lines.
+# level: each frame's sound (792 samples at 48 kHz), its RMS less the mean and its mean, as
+# fractions of full scale.
+# segment: the script's segment, its first and last frame, then over its frames but the first
+# two and the last: the RMS, the strongest frequency in Hz, the energy in twelfth-octave bands
+# from 40 Hz and in octave bands from 40 Hz (tests/measure).
+video 1 a144eeed01ce8d72
+video 2 f43da31e42f5c6af
+video 3 777c5a540eacbcf1
+video 4 9d060f5bfd34ae85
+video 5 23ab8ac3f03d9ea5
+video 6 fd8b1003a59c8bbb
+video 7 56de324b2acccf5c
+video 8 be0d2f53ba271a7f
+video 9 bfdce8d1f0b29f4f
+video 10 d9350000e773b2bf
+video 11 8f2c6731c3877d91
+video 12 d5430dd8b3acc64c
+video 13 cfb8dd49f780a675
+video 14 01fff3e58053dd8e
+video 15 bf437990fc5e207f
+video 16 f5d11354230aa869
+video 17 c484b3c65d071b93
+video 18 759cc493af74e0cb
+video 19 a25025c810cc8b7a
+video 20 aa896df7d2723e65
+video 21 5ae18cdd0efd4ea9
+video 22 1d18a9861c954731
+video 23 7f2e4b0e739f2d99
+video 24 95e45a724c448166
+video 25 e00a328ce40aba4f
+video 26 63421c6dcf458e54
+video 27 7f91182c7d252dd5
+video 28 13f2c036216ee492
+video 29 8e5d86c2d7ab4cd2
+video 30 20ce4b1f398f0275
+video 31 2bef7963f76fe1a0
+video 32 edfc62dd1030956d
+video 33 2fef3f9c91eb05c5
+video 34 a1b97c65c292862c
+video 35 52999ca64fb5ec79
+video 36 f93042528d1a1068
+video 37 4b2df5ae0390a574
+video 38 db61dd2d085f7870
+video 39 debc7b94fabc36d3
+video 40 b22b7abc64f38157
+video 41 ba1487f5eb4da572
+video 42 3ced9a38d158c321
+video 43 02c0b4f8dcd5b391
+video 44 7f470fcd25ec69ec
+video 45 3247a6bf57827c96
+video 46 eedae209267fb448
+video 47 d334390ba7f0d1a1
+video 48 50f6ff102b1904bd
+video 49 1a5a8433208c9a44
+video 50 727179995673e0b8
+video 51 911730c9ca496d22
+video 52 d8db0d6c008177f3
+video 53 e1e698d00e3ef32c
+video 54 a5a040b74a5d4c32
+video 55 5ae4f77ec49020a9
+video 56 c93ff494082af4af
+video 57 35c6b10c6d85d499
+video 58 8890d25a082a757b
+video 59 988c4ccd697cbb51
+video 60 e7c7ca5a39da37e0
+video 61 e2ec4b5dea4e2948
+video 62 5654ebb18860fadf
+video 63 9afa592ece7d8cde
+video 64 2573852e1e61d688
+video 65 5afe799afb41136f
+video 66 14b51aa81e6507a4
+video 67 f49e1ad768330f2a
+video 68 ea83cb13d6d1a098
+video 69 6c766e6f5a8780c2
+video 70 09467312ea1a68af
+video 71 a0fd2754abe400f6
+video 72 8cccf9a4b501566e
+video 73 896a0d37335ba2aa
+video 74 b207205d428defe8
+video 75 05d1077c612ff714
+video 76 d868506d0c10c1c0
+video 77 d09c97072e2bdabc
+video 78 f347ea3a75f41c15
+video 79 52361f79ea6af1b4
+video 80 7007eecd6b538dd4
+video 81 6fef0cdbcf6139cd
+video 82 39f53f6d78a2484f
+video 83 78350a5c356b1772
+video 84 37721a8a2a8cec97
+video 85 70d8d286f9fc14c2
+video 86 4ec3b7397c52f052
+video 87 73efec2f2618916c
+video 88 083d25b06e8169aa
+video 89 fe07777bd2d02263
+video 90 3b5e06f78b62ed74
+video 91 b71eb587087d683e
+video 92 fa4e4744e7b70cea
+video 93 e1912bb22c217970
+video 94 4928c7fe622f9478
+video 95 7147ad773a0dca33
+video 96 d581ce2855354178
+video 97 43a10226a82ae30f
+video 98 98b1a16d6e9345cd
+video 99 0bf5bf2739666302
+video 100 49d7a9fceb0bcab7
+video 101 8409a9329f4da11e
+video 102 0b3a0fbacf4df86a
+video 103 47e76ca3a3e415ca
+video 104 9cdc5f3f6bfdc371
+video 105 d8359155891766eb
+video 106 131aaa69c1214eb4
+video 107 4068a8faa10396e9
+video 108 43a3018def4c070d
+video 109 ada85e936c773ebb
+video 110 c066631269c72bd2
+video 111 2db6efcdc6ba11fc
+video 112 102198ffa04975d5
+video 113 4a5b344f644843c5
+video 114 9ca107b9618f6588
+video 115 ab624a99b54a07e1
+video 116 8d4370c5638458ab
+video 117 c2cfd5de90f22eca
+video 118 139729676e9e6237
+video 119 7ee4186e946472c7
+video 120 c7358bd9dcf88e19
+video 121 e21aa4f80242517f
+video 122 4ac613443fc7ed58
+video 123 dd5b6d5ae28dca6a
+video 124 fd90f0cd16d79f5a
+video 125 b28a35bef2266f2d
+video 126 cb34da87cd889ce7
+video 127 be8cf11b0e711376
+video 128 eacb4defd60996fa
+video 129 948d7ddf0dfeb1eb
+video 130 b1e133c51657e5cb
+video 131 84f5d496d25577a0
+video 132 7c3cb00fb6702748
+video 133 88c013772787f0a1
+video 134 8ca1b662b0e9a360
+video 135 5953e6dcf5a02310
+video 136 1c787cbae10ad312
+video 137 895fcd5b429be419
+video 138 4f628c0d775db7a0
+video 139 13c22f9a3ed0f14d
+video 140 d0843fec5db4e8c6
+video 141 2e058c51d103c5d2
+video 142 a10930019bd4e61f
+video 143 99650aabdc47e443
+video 144 86d70cb26fe40e80
+video 145 f81b4edefa66e841
+video 146 50e90b5a31244af4
+video 147 44c3f8ea523d4771
+video 148 b541c5e0446673c4
+video 149 12a0f370d0c523de
+video 150 5dcf78a61adc632b
+video 151 c6a69aa6606dc904
+video 152 cae7511f6b57a429
+video 153 0c03d709698d4aeb
+video 154 3957c0edf98adb83
+video 155 4e9a1b34288e5c33
+video 156 d439eb17f64adcd7
+video 157 e8c6cfdb93401e73
+video 158 a2233d5605023610
+video 159 03587e7e93583d91
+video 160 3145ef152ef55698
+video 161 e5d40ff41fa0c32e
+video 162 47e698017315dde8
+video 163 9b3da41972263ad0
+video 164 4a9e6d7624dce3f2
+video 165 fa563876c103134c
+video 166 3d4c8395e7763661
+video 167 e723dae594c320a6
+video 168 427a4aabdd955c8e
+video 169 495db417727fa9fd
+video 170 44aa418f35965eea
+video 171 6b78b74a6b480b81
+video 172 cac622f0c9843e36
+video 173 304c304762b4f827
+video 174 2db6bb9a1dbc320a
+video 175 8ee7bba631e3e176
+video 176 f0bcf023d362ffa1
+video 177 16d2bffbc5bdf540
+video 178 47bf2af30339a444
+video 179 0fe94caa35e8de52
+video 180 07e46ab16450c635
+video 181 0883861d63ae8357
+video 182 ebe3cbd7781fd541
+video 183 0eca9a274f6b9ac3
+video 184 1290b20fa5dcfdc2
+video 185 d6f182bef7f117a4
+video 186 e074b08d2a5de30f
+video 187 b1461041c91e318e
+video 188 8c853dae6dea01b9
+video 189 254acf86d26434e6
+video 190 8889a2f28c8deb70
+video 191 83e57b28bc71bb31
+video 192 dc9011409c486543
+video 193 9bd05cc4ade38a33
+video 194 31cb9e08ba13b69e
+video 195 ee355572626c24e9
+video 196 79078df505cb4608
+video 197 31b17c875e8fc419
+video 198 dfa1d9b3d66c9194
+video 199 e63ae074501c42a6
+video 200 c13b94d272b718e5
+video 201 1cb6cd26b19d8c21
+video 202 30cd64d5920672ec
+video 203 83aa886229915689
+video 204 fc144412e7d2667e
+video 205 2bb7c4edd0728cc5
+video 206 a69ee85623b809d5
+video 207 73f1b3cf8c96fd23
+video 208 85a5123b9bb63cdd
+video 209 4c4e6f218773b797
+video 210 a489aea22aaef375
+video 211 9c6014e7d951fff0
+video 212 062a8414a44b7ec3
+video 213 7774c6f2f4ef5323
+video 214 2fe2293b8e026f61
+video 215 95fc46246d8893b1
+video 216 ae598dc3c70af3b8
+video 217 6c7ba69b3d10237a
+video 218 02eed9cf19466253
+video 219 ae15cc9f70ab26a8
+video 220 3e876289a9f359f7
+video 221 adfbc70a7cf3f2f0
+video 222 b7fa0fe11758ba46
+video 223 2df53346e4bc8edb
+video 224 a110529146095739
+video 225 882e97ee3efa680a
+video 226 78b8c4b2de9110da
+video 227 69bb37169bffa9c0
+video 228 827e4463ba1b71aa
+video 229 aae58090593d9e78
+video 230 a277197ecd2d595f
+video 231 6ead2cf154feb94a
+video 232 ae8567d53bbca7e7
+video 233 96fd191e76851fc2
+video 234 7f9a16c7a6e42789
+video 235 01edaa446fda4c3b
+video 236 498cf6662928dfca
+video 237 3deb6ced702171c6
+video 238 39ee2d276b33324d
+video 239 750329d8fcb12ec1
+video 240 a7d96bd0c2ba7761
+video 241 c2bbe17eb51a9473
+video 242 49a8d15ae209619a
+video 243 7523b14f44413676
+video 244 c898671334a7e44d
+video 245 b3dbad5dd85f18fc
+video 246 b9bbbb414324da6d
+video 247 6ab0c5a474fd16ae
+video 248 161c1f8c542269df
+video 249 e7b84724c8963604
+video 250 b971bfb02a5c1e88
+video 251 95e974e4895e41d2
+video 252 85526ec2f71cadda
+video 253 efacf5a74aaaf4c3
+video 254 d0b50932fd2b117b
+video 255 767322004c323e7d
+video 256 5ed50441718a0728
+video 257 b6cb93fe32d8e4a3
+video 258 e4f91d9e0ad9913c
+video 259 088a4cd80eae0e95
+video 260 bc890a674aa58655
+video 261 95bcb1d7ac3b3b47
+video 262 2d929d3b7026e289
+video 263 c40f58d1f750ddd4
+video 264 88526281dd697494
+video 265 640da198e5411694
+video 266 f02ab6f8cd6296cf
+video 267 1d87b46a01012c2d
+video 268 01e48ef2c4c74567
+video 269 919c57134b1e48fb
+video 270 6a87cafcf26cafdc
+video 271 9a3a83d024bc10a2
+video 272 06edc11ba2800ec8
+video 273 9900d672e9c9e927
+video 274 cc9f1d5093ef5b9f
+video 275 e12e43d74438058d
+video 276 b62908995698582b
+video 277 221bebe9d3b3c4b0
+video 278 6f51f10326ee2a2d
+video 279 63d94b4a44e9259d
+video 280 49ef34545566e5f0
+video 281 ea6721f32962386c
+video 282 17cde459c94f26cf
+video 283 9e02f2fe28eec203
+video 284 7540ab262ffdc9f6
+video 285 c6422545ed6fd43c
+video 286 380630b8ecbcb5e7
+video 287 47a49dd6c8a17ea7
+video 288 2440e4d3d4fe61af
+video 289 869004b7551dcaa0
+video 290 9664ef5dca8e1cbd
+video 291 6761d3eae16ae458
+video 292 7ede6fa2486f68c3
+video 293 74f03a4ff4d1c594
+video 294 8abf2be31e963674
+video 295 f41a235a9ca876ba
+video 296 e5a8d9ffd66fd2a7
+video 297 3387fb4b1036736b
+video 298 ae969bd7d8e06e72
+video 299 f489b5fb05d3df30
+video 300 6e8cbe5e4e4ecd90
+video 301 c61052d072fcebb1
+video 302 578e9dff4f65a335
+video 303 53aed4624e6a6f19
+video 304 492041f2868d6a15
+video 305 bc6176d6ef130bd8
+video 306 330c0d51c3fa0827
+video 307 e071489ad2dcc982
+video 308 16c02c559523c43a
+video 309 10799b2894745cd6
+video 310 b298fbfc52ae1a66
+video 311 78b537f1acb788a2
+video 312 6cc8f1e0919a0ed3
+video 313 5745fcf67a826496
+video 314 0f9bbbed001d64e0
+video 315 f834ef5ce38c8c49
+video 316 c068a129eb038b24
+video 317 63c4fee5e74e5012
+video 318 f06fc06a4df0aaa8
+video 319 81119b77d5ffc011
+video 320 bd7ccd4acab908a7
+video 321 21caac3193d6d176
+video 322 5a925710ab825882
+video 323 76d7761fa23ba0e8
+video 324 32cb4a51ce535c2e
+video 325 481db6e19a3a0ffc
+video 326 257bf40c0b61a019
+video 327 d02a5a1ebabeb78f
+video 328 294ac10ea62e7d92
+video 329 778b08c96c3d445e
+video 330 8e0ea1834052b3d2
+video 331 821ed17a10a99bb6
+video 332 7e484d8d95e14132
+video 333 29b6ed78d0fd9ef5
+video 334 fed9f49cee8c74b0
+video 335 7fa3454b90a5cf03
+video 336 eebb3fc7bd320f43
+video 337 f2e9244b03d199e2
+video 338 24e0ca54cf5ecefe
+video 339 0d158c9de6247c29
+video 340 97e11ba464b7a2fa
+video 341 99802b3dc4c48e95
+video 342 c05fae4e96ea6ffd
+video 343 b821cb283abfedd4
+video 344 a18b00258bbd9f5f
+video 345 98e964902acbfc7a
+video 346 1ebedf0bf60dfd1c
+video 347 7ad01f5e4c36395b
+video 348 56413d41c2aff12d
+video 349 38577ed7af2faa34
+video 350 5e0d5334230aeda3
+video 351 0bc927772744dfdc
+video 352 5e3b13f9b188b75a
+video 353 c20815fff81b0c0e
+video 354 ab99d9b7e6002be1
+video 355 0c57e2c4250bcd62
+video 356 55295e37719020fe
+video 357 1f017aa3e53ca613
+video 358 f9241d4e555a1367
+video 359 2bbe0bc36c99241d
+video 360 5f3505b79dcec351
+video 361 1e04ec26c4d03931
+video 362 62f83e07a917819f
+video 363 6fde104ccb3975dd
+video 364 2aafd412f0cc857f
+video 365 7e1fbd4903c2d744
+video 366 3701b64e6a29e4dd
+video 367 fa4ff75a1b7fc39d
+video 368 6d02d5ce8587c013
+video 369 648eb648912ea327
+video 370 722e2ff4291fcc4a
+video 371 d9c6c382a849d5c4
+video 372 26668806984f3833
+video 373 c82e2ea3ea10aca8
+video 374 76fb00b4e0f3cab0
+video 375 360e0956bc8a1a79
+video 376 44b82622e611f748
+video 377 e105c0133ef25306
+video 378 2da05dfeee5a7376
+video 379 6666d6fa136026f5
+video 380 a8d5a10247220be5
+video 381 094bb95477c78905
+video 382 711adb5d9597205c
+video 383 437fad5f6ab70897
+video 384 edfb01d042826dc9
+video 385 066a6113e8a8e73e
+video 386 99994e5ac7da7073
+video 387 bea8f408621df5ae
+video 388 e13557b530fcbe04
+video 389 370af8c3e93f3745
+video 390 d13edfeb23508276
+video 391 df7b8dab11e34a22
+video 392 823f7e4810b21e49
+video 393 9115a521c77603a4
+video 394 3f0d70fcd72f2a69
+video 395 cd468b0658df2acc
+video 396 e073e83edfd3cd65
+video 397 4404bee3753871a4
+video 398 54b51c82373f4a66
+video 399 89bd0e5b54c31f39
+video 400 bc8fab9fb8cb5ad2
+video 401 15c67eeea5c17445
+video 402 fd6f383b9258e565
+video 403 c30862357461a3f2
+video 404 982ba139adde7509
+video 405 fc730f2cdf2bb20a
+video 406 d22dc1d633a0332e
+video 407 474e07e52da524b0
+video 408 482d2514ed9163d4
+video 409 1472c40bd017fa40
+video 410 81d6a7b33a9a8557
+video 411 7a634897caa6ef32
+video 412 a9db5b43910384d1
+video 413 ae541323aa3e8e67
+video 414 29c14d8ffc3ba259
+video 415 0aff892c272430a9
+video 416 d66ebe214ae4e282
+video 417 3f7afc8464571f30
+video 418 d3ba2af275d3b9e5
+video 419 fb11cf9b4c459552
+video 420 3c86b69b66f4a766
+video 421 0712741e7988890e
+video 422 1ce36ff9018fc4e3
+video 423 249fdc5bb15e58b5
+video 424 d2725c5d80fed306
+video 425 63c53b1bb9d2df19
+video 426 c5a391b6433d9a6f
+video 427 43c4b1d5c7324a3e
+video 428 fb89945ee7dd9035
+video 429 1c2312aa30788ea4
+video 430 58777eadec42825b
+video 431 f0bb4522932acc65
+video 432 b79bbdba681bb911
+video 433 2ace51845f8242d6
+video 434 6d9c4dad40faeae5
+video 435 7588d982786c6d60
+video 436 410997216061674d
+video 437 0bfcfde6b69815b4
+video 438 4c7bce1e1098efb5
+video 439 7b1ca24183de7775
+video 440 4fc52b504fa9c75b
+video 441 1d9011738596598e
+video 442 27ea830d7d7540fb
+video 443 60beff6883403007
+video 444 0248bcb5d8f52c84
+video 445 c8fa9031df709544
+video 446 7ad2db2f6dfcaeb1
+video 447 9d2c2c0b08ab4f88
+video 448 893ad13d6f1379f3
+video 449 6009b8f0021662e4
+video 450 a780312c1d82590f
+video 451 33ff64b2c3ff5840
+video 452 18f265544a051300
+video 453 50138a04f68cb225
+video 454 1d83edf3627a03ff
+video 455 b859586a022a2237
+video 456 279d9815981aeeb9
+video 457 e046a9923f479858
+video 458 da23bb86c623c413
+video 459 5c02c2bdda3b2c30
+video 460 cc5b603c53c4dacf
+video 461 3c4211cfecf79c9e
+video 462 cb237838a1c859ef
+video 463 adc38437d2e01c17
+video 464 b18c907584025823
+video 465 9d7a1640cd156d65
+video 466 70e99ee2b6c8904b
+video 467 83f01b8fc4dc65a7
+video 468 c45f2b43fd55c524
+video 469 33a65ef97f436094
+video 470 7af8553539e0fc2a
+video 471 a2607e0bc616e7e6
+video 472 55aca3f4f0b04a95
+video 473 6f4481cc73127be3
+video 474 a430384f877355bc
+video 475 5c32434418786cc9
+video 476 67460ab99ac9384c
+video 477 834b9d66171a9660
+video 478 49385fe504162ea1
+video 479 e33f24d86b367ab7
+video 480 9682e9029b7c004c
+video 481 893781dfe5a74caf
+video 482 b565eb6e29a7450e
+video 483 f7a042ebea653362
+video 484 987ea7b804c7441d
+video 485 f45b807425f2c632
+video 486 8c42427c85756159
+video 487 5231e9b92fb98193
+video 488 328772ea4c1025b3
+video 489 99a303861935a2b0
+video 490 c9d6b2962451c837
+video 491 87163c47ebb90672
+video 492 d22f9eb08d5eac33
+video 493 ba1fb1b510ca3e3b
+video 494 eca3744d3dddf8db
+video 495 df51aa7482be9dcf
+video 496 524ca29847edfc0a
+video 497 46d0eaa851903cd6
+video 498 a9eb95e09eb291ff
+video 499 e8a5c5a22837cdf5
+video 500 2d5c8300cdb922ec
+video 501 a1d5159dc49ed1fa
+video 502 e2b2c3880891052e
+video 503 b9e980cec3e777c6
+video 504 7f87ef2b15c2afab
+video 505 8e95cc043ba940bc
+video 506 d36e281d8f90a9e9
+video 507 504925cc2e7809a4
+video 508 e46f59105c7a2e4d
+video 509 53aa4be63bb17878
+video 510 83a2c4239e36627d
+video 511 ead039d5fd6ca539
+video 512 bd06a459db617c27
+video 513 0fbe97a143bb1516
+video 514 d2beb250d8d18c3c
+video 515 34e3a9004afd9478
+video 516 b654c82682eaa0fb
+video 517 5085d0e657287905
+video 518 8ad0fad1dbe39ea4
+video 519 6dc8ecfe5ddbabb6
+video 520 b940022754469b06
+video 521 04e8203a9e3b73de
+video 522 156648592c374e87
+video 523 4bb2e1cc419d623e
+video 524 ff655b0915d8a7d4
+video 525 94c39b17477f41b7
+video 526 25d05e3c28eb1035
+video 527 7d92e30a6921cecc
+video 528 863675c388f5b4e9
+video 529 408fc794e5d48bc3
+video 530 4d7312433314b747
+video 531 7b002391773f5178
+video 532 b2f7b7f5981ae378
+video 533 f6e8717a8cd0fdec
+video 534 aff36f9a3e06c181
+video 535 bd62d685d58b83a7
+video 536 d1d31120cc36b25e
+video 537 a2fc148aeaa33570
+video 538 90066a07e6a796b3
+video 539 9e9cf005edea8560
+video 540 c1838d059a716349
+video 541 41ec07b01b0b72f3
+video 542 a7ac6d5ca079e817
+video 543 76fd675514313442
+video 544 ac86abf8f92c1403
+video 545 58ab801467082441
+video 546 8f9f2cd8ace60c67
+video 547 2ebee082a09855c8
+video 548 53e6549e5d79dcfe
+video 549 ebda703c852bbdc8
+video 550 d2758b5fae776395
+video 551 dcbe84f2eddbe817
+video 552 3f2fea8099ba19ea
+video 553 2547db3a97e5b768
+video 554 b09d43876193bc43
+video 555 ab67997fde3ec001
+video 556 c40fdfe376e57ae0
+video 557 ba6338b024394eed
+video 558 5abc90ad6f7ee24b
+video 559 80fbe07f5592115d
+video 560 b598f0b4e7492b80
+trace 2018565 0:000 A=00 F=00 R=0000000000000000 T=00 P=00 P1=FF P2=FF C=0
+tracehash 6719bdffb802a482
+tracehash 7e1c5e4e726266f2
+tracehash 69f5c5b5d0c0bd47
+tracehash 23ddbbeba5e23c06
+tracehash f91521b8164e6452
+tracehash b17fc39b1a1c97de
+tracehash 70b57948de4e2c03
+tracehash 4daf4107c21180ce
+tracehash 50b701ffd978efca
+tracehash b9ab8e3ff1acbf9a
+tracehash 0fd974afe84fad0b
+tracehash fe1886af4babb23c
+tracehash 074f2673d3770864
+tracehash 0513b4313056221f
+tracehash a8b874ee39fc4871
+tracehash 6892108469be1532
+tracehash 6c2d61080a078efd
+tracehash c0dbe0528699c750
+tracehash b49739f35146edef
+tracehash 0140ee0a17ae43e9
+tracehash da174e5fc340e905
+tracehash 9b820c23b6385f5b
+tracehash 769c96c7289f6cf3
+tracehash db5b151a987c99f4
+tracehash 91bf64bffdfeabbe
+tracehash cb5ade57f231cf8d
+tracehash 58f6e2872ecce275
+tracehash c58cf21694a67e41
+tracehash 8c3665caeacc30c1
+tracehash 0a7cbf7b1dff1a4e
+tracehash 9bc5a9bb538c5d9d
+tracehash 2e92bb281e7a8c0d
+tracehash d7c7130d708fec80
+tracehash 8319e6ee2c97ad74
+tracehash d7cb29760a742a1e
+tracehash eac8ae4e04f71ca2
+tracehash 9136920423148681
+tracehash 89a9afe548c75911
+tracehash cff5e2bd87b411cd
+tracehash 9919f3aaddff6fae
+tracehash ee761ef2f34d205c
+tracehash 0b521c5b7fc27598
+tracehash f49b71d49c3a76c0
+tracehash 062330c0a45d10cd
+tracehash dc9d613242272ed8
+tracehash 266fa23dccc7e4a7
+tracehash 0c9566409f11bdb6
+tracehash 5920feb195066e74
+tracehash 06f00ba33eecd875
+tracehash b683879112783d54
+tracehash 2307d0e596e7e2dd
+tracehash 23484b708a38123e
+tracehash c77f69cc5a20c71a
+tracehash b330195ad10335ff
+tracehash 57fee5e21722c430
+tracehash 2a625a27fb938c6b
+tracehash da55e5941f826f32
+tracehash 04201c069f1745c2
+tracehash ff1fda0855be3473
+tracehash 141d1c7ac44dd0b7
+tracehash a8a6719d26f891e9
+tracehash bc19652c8b8598eb
+tracehash 43c00210009d0861
+tracehash 75c987b503deaa0c
+tracehash 9e7d08b69c797c07
+tracehash 37fa828b6fbf3f15
+tracehash 53d49893856a5430
+tracehash 84366a24cf60d722
+tracehash 07b4bc8611515cd9
+tracehash 21515d24c28bf3af
+tracehash 75f9d2dda90418ce
+tracehash a24bec78101ee903
+tracehash ad7b089f39f9a85f
+tracehash 8aa3746e23aa27d5
+tracehash 0875cd5b841d06f2
+tracehash 833ab18fe208aed0
+tracehash 4aec7a186b84bd39
+tracehash 8ce810e613434a5b
+tracehash 418ab4013dc7870f
+tracehash b9d99e63d9a8536d
+tracehash 8909806d85797fdf
+tracehash 107992e943f28bb0
+tracehash 8c0e453c796bf9c8
+tracehash d6361e690ef17069
+tracehash 6ae85058b31da9b6
+tracehash 3cb8e4ed913f57fa
+tracehash 2df1bed2ba548ee7
+tracehash d40e7c9d4e965ec2
+tracehash d2bf5e36c320093c
+tracehash 847d13e4a2627ab5
+tracehash 6bd0a4ab70dab9e0
+tracehash 68fd99ee66ba8931
+tracehash 401b0ab71fb89683
+tracehash 2bf9884562ad12b8
+tracehash 79e1a861ee333a6f
+tracehash 012492306b22d47f
+tracehash aec8161c8152e466
+tracehash 2026c642762a3ca1
+tracehash d79f306d34483cda
+tracehash 860b6687e98e8fb9
+tracehash 556d44c86e7fac14
+tracehash ed4a00114e3a8625
+tracehash 0684c595d98209e0
+tracehash ddd15f61edb726ed
+tracehash 031c44733b10c073
+tracehash acdedf88fa0e3df5
+tracehash a8dab88727cc4656
+tracehash 6b134f203a87c9cc
+tracehash 3eef26b38db6bf67
+tracehash 04648e605e520ef8
+tracehash f688a501a1d4dd25
+tracehash e7190a5be0d9daa5
+tracehash 7dc04e6c595a694c
+tracehash df27a20997f6e6f6
+tracehash 5065764e290b3770
+tracehash d30ee8d163913d12
+tracehash b87b37ff19827bac
+tracehash 52fc407a033cdb4d
+tracehash 3e3bd14395ba5d12
+tracehash bba3d3e9af6d7772
+tracehash d5a276a5a7fb8a37
+tracehash e567503c4e44b045
+tracehash ec933172f414d85a
+tracehash 782213984d4eac72
+tracehash 7e1470f781dddf5b
+tracehash e522c922c440d2a7
+tracehash 372cde13571f91c8
+tracehash 8cb06d15707f62f1
+tracehash 3f95154fe17e94c4
+tracehash 32213b2b50678af1
+tracehash cd891475fa1e4f5a
+tracehash 580b8b7481a8c808
+tracehash a5eddba3640e1059
+tracehash 772965fafd1c9a78
+tracehash c4d621f396f7f235
+tracehash 8e7167b342b4229b
+tracehash c50bb99b345543f2
+tracehash 38ecb673ef749b82
+tracehash 06b72eeb659113cf
+tracehash a787bfb872494d86
+tracehash 27e7ee8447678f26
+tracehash 58516e6cd67fdd45
+tracehash f75c29e81d699a13
+tracehash c70226674b2079c5
+tracehash 3d4e5236f41b2bee
+tracehash 70c1588cc32fba43
+tracehash 9ea26d5680725d34
+tracehash 05f1878e2355a1b3
+tracehash 10f2fb56c1314d7e
+tracehash 17c3aadfec302380
+tracehash 1bb84ceae8ac36d8
+tracehash 61938ab27fadbedc
+tracehash c562a3268c39923b
+tracehash c9a0c724b682e921
+tracehash 4d0343d67515b9f5
+tracehash 6183bd22cbf0d92c
+tracehash c7fea8e3fc250b18
+tracehash 5394d5917441b5b7
+tracehash 0d3be82a0114d0de
+tracehash e603e09e6d78f571
+tracehash ab43ee823ef4141c
+tracehash 351dc9f0c64af113
+tracehash 9e070de154f16b2c
+tracehash c0062772457c36b4
+tracehash f1f0482bbd716cca
+tracehash 13df935e70691e3f
+tracehash f45cbbc0e31d736f
+tracehash 4a940c165942428c
+tracehash c828c59858e248fd
+tracehash 5790731e85f49f30
+tracehash ee69cd792d4cc67c
+tracehash 7c3f12bc1fc2eb72
+tracehash ef2f3bf54a31728a
+tracehash c237c3df5ce13648
+tracehash 97c75ae0fa3bfcdc
+tracehash a509189e76772eb0
+tracehash d4f8b1d7f5512c3f
+tracehash b792900f43d4f400
+tracehash a0425e56665de079
+tracehash 18c68e523f15cd52
+tracehash 88c159212f2617cb
+tracehash d4341c36ba980091
+tracehash 9b9fcd344a567705
+tracehash 26b629b46919e60a
+tracehash 754217b489bd5a58
+tracehash 7ee96aa0fe3931c8
+tracehash 3e0536a3f0529f98
+tracehash fd7a9c88c481becd
+tracehash db0f1702dfc3b41f
+tracehash 84e82d36675a69b2
+tracehash 87cd7bd015539b5b
+tracehash a8f1d8e2a46a10ca
+tracehash d12c1cdfadfe8d00
+tracehash 494f4b10fe15f097
+tracehash 2f4bff33410bc2bb
+tracehash 09ce71bb12fb1018
+tracehash ed12a45857d8ca42
+tracehash 3a2dd1fa17b26959
+tracehash 3ee2e4f541567f1f
+tracehash 844db6857e585873
+tracehash 2723378a7aaf00c8
+tracehash 4b93417cca3a6d5f
+tracehash 565848837c8bb30d
+tracehash 342106ffebbf39d4
+tracehash 88b833aab7b20d37
+tracehash de20fa3731086add
+tracehash a5507d6e696fad95
+tracehash 0cfd323647f63f6e
+tracehash 0e85c69cf3230da4
+tracehash 01c3c14a80515a56
+tracehash 6a4b8af0c8e4b6e0
+tracehash 29a7464d527ebf6e
+tracehash 03091fef21b88a38
+tracehash 2b852e8f1deed374
+tracehash 76cb17ca7b5b96b0
+tracehash a396ec0d705832cc
+tracehash 44dd613d1082e671
+tracehash 127656cdacdc8af2
+tracehash e1f211313928d764
+tracehash 15df3172c3a468bb
+tracehash 4106f73510f4e219
+tracehash e3748ac207fd6963
+tracehash 5c93e6c51e055a33
+tracehash 2a789947f4cddfa2
+tracehash 2fa94aff5a22b606
+tracehash 17363484038bc322
+tracehash 593275447c2853a8
+tracehash d0e8565ba9dd72e7
+tracehash 5e2194ac5352d468
+tracehash 605ff57c491a25bf
+tracehash 134b1827685f5c1e
+tracehash 26fb97aba8daa0ff
+tracehash 5e1c1e3605bb888b
+tracehash 78e8d7b954ade0bb
+tracehash 65523036bb37e9ba
+tracehash 18ed6979e8c27f22
+tracehash 8c44719d5a77450e
+tracehash b1c20ec39588b423
+tracehash 6a498ad4616ae1fc
+tracehash 6a16520cfb4a9fcc
+tracehash 889facfae60de031
+tracehash d0aabdcad4eb4480
+tracehash df9c7f9440d5daf7
+tracehash d1eaa98f16b544c0
+tracehash d1bcfae744f3143c
+tracehash a11688d72c17762e
+tracehash a1b8acdad1d8e7a8
+tracehash 81b9d66e957e3f6b
+tracehash ae681cd8ba4fa0cd
+tracehash 17d63f2a347dfee2
+tracehash 65f14c702dbb3f6b
+tracehash 87325d180b42937c
+tracehash c5b34457c06315d6
+tracehash 75b38229432fb3ed
+tracehash 90947e2fd168e688
+tracehash 9e817f2498c358d5
+tracehash ce61c54725568fc3
+tracehash 2c935f8668e5ca6b
+tracehash bdfdb1fbcb98f44e
+tracehash 937ef685e6ba527b
+tracehash 4ddae5368c26a6b7
+tracehash 3e12ade5082d6c17
+tracehash 7f628bcc5fa39d5e
+tracehash 5a7598726ae5f0f0
+tracehash 6edb7027fac5607c
+tracehash 2715de55e50385ee
+tracehash 9f3a2cafff0ce762
+tracehash 991b3a0a3d306e14
+tracehash f2054ed5a49c9419
+tracehash 3d53930b23c89df5
+tracehash f577d9ed27d0dfd4
+tracehash ec33c951a3299265
+tracehash 2fbf0d00f689bf16
+tracehash 3976991774278eca
+tracehash dabf36e6d2d9fc81
+tracehash 78c216b042e15659
+tracehash 7128ffdd459caeed
+tracehash 5b266505ff94cf51
+tracehash a0042d600b21a71d
+tracehash cbfed7d4f1f7f079
+tracehash ca786754fc602404
+tracehash c9285578fa6ffbab
+tracehash aea70d9582f7a636
+tracehash 2239c5466c456416
+tracehash a826817f40faa7c9
+tracehash 1941c4bee0a56bdc
+tracehash 6e62218b1672576c
+tracehash 4c55f8f3a9c4561e
+tracehash 9282daf3b099b5b5
+tracehash 665fe8e6250e7df7
+tracehash c11cf0fb70afc31f
+tracehash 943627acef0d8fa2
+tracehash 7101ef339665c885
+tracehash 140a2d6386379262
+tracehash e4c22b75775610db
+tracehash 498239ffef8489af
+tracehash 680cf22c39299282
+tracehash b650b63483fb8449
+tracehash 8a06f318edff7c48
+tracehash b905947d3ba328f4
+tracehash 18d985bb25c769a9
+tracehash 8f0354fb7016555f
+tracehash 2361d2413299d7b1
+tracehash 47c5c56cdb55fc8f
+tracehash 0d0dfe5968b2ea1a
+tracehash f081530f46ece1d8
+tracehash 1625d15bbfb16bb9
+tracehash 26063ec1ad8488b6
+tracehash 67c5bd9cf531821e
+tracehash 03660e55c3923b72
+tracehash 78a46eac035ff4fd
+tracehash 550fb68b54935531
+tracehash e5f3ef5981f9dae5
+tracehash 734d1449485c09a6
+tracehash b5ac05691eb6d31f
+tracehash 4ff5ba0843741b78
+tracehash 4b0c82f130c99eb5
+tracehash 349ae6a722f16e50
+tracehash dbcc98716ac37323
+tracehash ab6d506978ee5863
+tracehash 24ddb2b935388506
+tracehash 3732c3d026b200e4
+tracehash c8d3320537cdc5d1
+tracehash 0a1b5a4f01456e77
+tracehash afc1846dc03bfd1b
+tracehash 389ae4898f0b1d3b
+tracehash 5cfdea6212597ba1
+tracehash 3815206e10a88244
+tracehash b0825b93819a9565
+tracehash 8b4308489d085af7
+tracehash f2fb007acda4f595
+tracehash d9703bcf88edf858
+tracehash 24bc04cc694c2831
+tracehash f0e4a8fbc01e9533
+tracehash b31d393fc546b3be
+tracehash 474666a73a622997
+tracehash 57b0082b6202dfae
+tracehash e1b87c7ae636c5b4
+tracehash b848966476c62b84
+tracehash 47fd4d2f082ced8d
+tracehash 44045d3bf5d11f48
+tracehash fb991bdab66344c0
+tracehash 578cc9e0b745a65e
+tracehash 92a99cdb2d75b6a4
+tracehash 33e9f05cc1072d90
+tracehash a40200ec8a9d7379
+tracehash 1717b6ed0893a17c
+tracehash 93c94281b38eec33
+tracehash a58646804b18a5f6
+tracehash 6a5f3675b97fb60f
+tracehash bedd8d1020f9f353
+tracehash c700ac89211c7018
+tracehash 0735570d518e7eb0
+tracehash 56b00572ba07d1bd
+tracehash 98b07eb236e6ec58
+tracehash e30f635a074c88fd
+tracehash cc642624395a782b
+tracehash b836d721123b4635
+tracehash d9dfd621e37f994f
+tracehash 77a8bddd78b78044
+tracehash 8cc6475eb561673c
+tracehash 1f3d25d1a81c453e
+tracehash cd35abcf52a60817
+tracehash 7e97303cdf05fa80
+tracehash 43527a6180223206
+tracehash a73fd533529c777b
+tracehash f6214c9574ddb40c
+tracehash efe49442dc6c0a83
+tracehash de030fdb39fc7dec
+tracehash 46f1804fa23aac6d
+tracehash 250b8ec49c7fb387
+tracehash fb9dede40c23fc43
+tracehash 165e1342820ab178
+tracehash d4b335f28674d6b9
+tracehash 5ac198e6fac86ab2
+tracehash 18426fe82dfe08f8
+tracehash a8cd99744816a32d
+tracehash 76af71107a43d5ef
+tracehash e8544730bc879f94
+tracehash 275f691bb9c7aaea
+tracehash f99c8c70fafce240
+tracehash 9f60e36492057edb
+tracehash 9534c89b0fc4f8db
+tracehash d4974811bbce4d39
+tracehash db538fbb5633b8cf
+tracehash 8ff4ca241256ce04
+tracehash 72fbce2bc04058a7
+tracehash 38bc9e2e438c4486
+tracehash 840582200e2583e1
+tracehash 87f6e01da280f42c
+tracehash 766da03151651053
+tracehash ad7df994d7a69233
+tracehash 866e5c1c424dda8d
+tracehash ef84ed69221c283e
+tracehash 3a5769118b7e879e
+tracehash 9c9ebaca35185188
+tracehash 3387acaef33add3a
+tracehash b6b925f06e4bae2d
+tracehash c4ffa7390760610f
+tracehash 35177fd67a692604
+tracehash 3611f774495b9fd9
+tracehash c468e892879426c7
+tracehash 60635c64a3804eb1
+tracehash 0b947f6614d6dcc7
+tracehash a25bb96e0b0cf173
+tracehash cb9cf5107923b5a4
+tracehash ec9907f17c15056d
+tracehash 92da13a02f37d4a2
+tracehash 3c828f0e83bf39b8
+tracehash a693b7c4aff4df87
+tracehash b43d920fcd247ec3
+tracehash fa8b1716770f30eb
+tracehash 62cd004a856eef3e
+tracehash a54125df0c6ed80e
+tracehash 16fca6b904e181e8
+tracehash 3ca7c4cdc345625a
+tracehash 4316766f2bd457cf
+tracehash e7d8d53c680a7c6d
+tracehash 30982fe82d6e452b
+tracehash 9d5ed482f51c662a
+tracehash 676b5484ba37ea7b
+tracehash cb8ac93acfa13bf6
+tracehash d93ba302d5d2fa80
+tracehash d4189967b2763f4c
+tracehash 08a0805b473bc6e7
+tracehash 7518bee2694ab80d
+tracehash 8bef6551b517d16b
+tracehash f61d25f6b3c4973c
+tracehash 4578de2fb23b74b5
+tracehash 547662744a664d1b
+tracehash 40f1793d3fad09d4
+tracehash a565f541d97f6739
+tracehash f7098a731fa49529
+tracehash 654383d196e72672
+tracehash 32b3767003d2e812
+tracehash 014d534a2e37dba6
+tracehash b2f88c7bf3dffd8e
+tracehash fba3e3c29294a384
+tracehash f1d6da079eb1ba67
+tracehash 05430e448158a1bb
+tracehash 967dfc7248012699
+tracehash 40928006e4d45244
+tracehash 5ff1312e3cc7b93a
+tracehash 050c1428ffe2ff05
+tracehash 4801d570936fd54f
+tracehash aa4a33d71d782186
+tracehash 0cd3ede4d7d6846c
+tracehash 1a72da673a66018f
+tracehash 28c7d6e0d493d351
+tracehash 2a5eac8d17aef867
+tracehash 6de45d2ef5a9f389
+tracehash acc5807add19aa29
+tracehash e44460ac9186b8bb
+tracehash 544c6d3178a05eb6
+tracehash 2a9b09c0e45b86b2
+tracehash 2469f4cdbf822d1a
+tracehash e9a4a098742c394c
+tracehash b24da48f7583c1cc
+tracehash fcf9043bf40df816
+tracehash 68f553ab7d55ba25
+tracehash ab7409fc18259e34
+tracehash 01e906c24ecca771
+tracehash 4f9ba1134ab0b8ec
+tracehash f35fb1934abb0623
+tracehash aec51b5a6a98878d
+tracehash ee1f0723ec101a60
+tracehash b5f7f9592d4b9475
+tracehash 514731091ba3ec7e
+tracehash 82a2a8800945cc39
+tracehash e4b51707d30b50c4
+tracehash 191bf12cb4d94c21
+tracehash c6d0ebca4bac5a3c
+tracehash 003bf7ff4b08a35b
+tracehash 773d041a9d7fcf51
+tracehash 37bb4021f6ffd16c
+tracehash c7d96945c46fd880
+tracehash dd4f084e67460411
+tracehash 4ee74a2117ac41d6
+tracehash c558ebe3616b5e95
+tracehash f97a1fec7e25d585
+tracehash 9703a69e48b1e0f0
+tracehash 6687b1d41e1603a8
+tracehash b821b73372cdce7f
+tracehash 390e3558f604f6e3
+tracehash 0c12a6a042774890
+tracehash 0a1ec1f912101410
+tracehash 1c41adf206c00ac4
+tracehash fa86c7764898a285
+tracehash 3445c866856bba08
+tracehash 01c3ef6d37cc3de2
+tracehash b3f64d68c91a4863
+tracehash 21fbd3b14f19f27a
+tracehash 615441101a87c881
+tracehash 9ee81cb59f98e219
+tracehash b263667e40723b14
+tracehash 0b010d5d92afa98f
+tracehash 281d6e96e07c14c6
+tracehash c9a745ad69f0472d
+tracehash 6a2d5ef3af27a613
+tracehash 09a23f2ffe53317e
+tracehash 0ecb41f6e9da88dc
+tracehash 620e9db0d2a977e2
+tracehash e785db13cc695c44
+tracehash 4531f4f6e9b8b7e0
+tracehash c438f82d80e35920
+tracehash a98077cce5ab83c9
+tracehash 8c09891b63f5a923
+tracehash e274c215f2e29632
+tracehash 49e33070f581cad5
+tracehash a3a7cb66b4512997
+tracehash b4c36bf9a1dbf3df
+tracehash d7fe2b2d980c55af
+tracehash a7e302e5afa21839
+tracehash 54e0fb711792dff5
+tracehash 351c829f1f924690
+tracehash 4c398c009d0eff8a
+tracehash 61f494452918fb32
+tracehash a2d25449e07624d9
+tracehash 7b3476482c88f687
+tracehash 978fe5f40772ac5b
+tracehash 098cc8cebc147aae
+tracehash eb7cd3230217cb99
+tracehash bcd25210a78a9745
+tracehash e60a7cc695f7c9a0
+tracehash a7adf90deeacbacb
+tracehash f3382d8c72bf0a4c
+tracehash 909b4f68b39677f4
+tracehash 0edbba5b7ce9bf21
+tracehash f93f2caa9b5e0d27
+tracehash 84b9048436543f53
+tracehash bd6fd52bfe9212f6
+tracehash 68abae77060723dc
+tracehash 972d9066a3493f7e
+tracehash 6a9e25e46825fa32
+tracehash da1522c866bfdd5b
+tracehash 3ad779526d926746
+tracehash 428be2ef9c6558ae
+tracehash ca37a6aad0a0fc05
+tracehash 6cf12210f364782d
+tracehash 36f0e388b01dd5fa
+tracehash 6e95b419f4a3aba9
+tracehash f741251b356cad2c
+tracehash 39df5bbf6c059c92
+tracehash 307068a6efee1360
+tracehash fdcaab00ac322e5d
+tracehash e13a351afece3db7
+tracehash 187abd81bb648b13
+tracehash 9ae5347ce44bef89
+tracehash e14df7e76a64dd9e
+tracehash 9f2523deb4ba2cd8
+tracehash a45ea87016c80737
+tracehash b74bf70ef429b21c
+tracehash 12db7d61d2defc7a
+tracehash 2fc205be004035e1
+tracehash b6f33f363d824950
+tracehash 3bf5db4bed91515e
+tracehash c3f2bb7436de4728
+tracehash afcb9745adcf22cb
+tracehash 5518a8cd0b72b268
+tracehash 942cfd9adace3303
+tracehash d96a0a0e3162283b
+tracehash f5d27b2d193b96c8
+tracehash 96f6a1dc0565cbcd
+tracehash 8d59248d8a2c6d1a
+tracehash f66ac30240d5f420
+tracehash 4d98ce7e5562a6e2
+tracehash 94eceabb2770f098
+tracehash 0b924b3827e0b0de
+tracehash 9e983db39ff48619
+tracehash 267fbe5e94997fc2
+tracehash aa0a41862a0b935e
+tracehash bde6d0678b10db76
+tracehash 22434aee175d08f1
+tracehash bc584e2ab278ce1f
+tracehash 86959e4061d6964a
+tracehash d65a717dbe0d110c
+tracehash 974fe433c0afc66c
+tracehash 4bbf73ab859b19ac
+tracehash 60f71e86e769b138
+tracehash 6fe2a0ebc3e773d7
+tracehash cb65bf3c414b2a14
+tracehash ba974dac7873b14d
+tracehash 9e69a919b24d932f
+tracehash 96c8cb76f38fd62c
+tracehash 994558f53a484fda
+tracehash ffad4c84b7d61bd9
+tracehash 7d0769d0b65e095b
+tracehash d00bdc4b79e26774
+tracehash cdc928863042a076
+tracehash a3e91f85adb43697
+tracehash 0de7ae10f207be21
+tracehash 089ed24decb57547
+tracehash b4c33e1fba1550c2
+tracehash 610b602ba51fdd7c
+tracehash 1ddeee05bc4f07b0
+tracehash 4eb8be8f21052aa2
+tracehash fc0984db5866aff6
+tracehash 2e192d87650de2f1
+tracehash d46d4f99bbfcb970
+tracehash fe39efa6687a797f
+tracehash 008eee3f9f0b4d70
+tracehash ed9f7f1e13986643
+tracehash b076b23c2749d193
+tracehash 842f4d512d2b30a8
+tracehash 9b993e69fb4a9120
+tracehash 58c78a3974f8f08e
+tracehash c344a36f447a4b6d
+tracehash f64e34adddfbe59a
+tracehash fbd32b5d924b99d3
+tracehash 7fbe564b50eaada6
+tracehash 1f93cb34c95f9d80
+tracehash 0cb9f11a662ee290
+tracehash de0f30530771dc33
+tracehash 6296a007be961546
+tracehash 5696e79055356f8e
+tracehash 96acf9d417626353
+tracehash d42e3516f996e1e6
+tracehash f679168f518cebc9
+tracehash e7d637f9d2b2fca9
+tracehash 7026fec97b0f679d
+tracehash e7cbb30d9f3cdaf8
+tracehash 0cf48686ecfc88c1
+tracehash 52d3120efe9cc817
+tracehash 4d8d2c4659ddc032
+tracehash 003541b32413e167
+tracehash d456de785d1709b7
+tracehash 820af08f6d7e3abb
+tracehash 205065f30298150d
+tracehash b64c1c01be9ec984
+tracehash c68225e9b6536ad0
+tracehash feb197c77a29ffa3
+tracehash 066b1eb25b1b0179
+tracehash 62f517861743bc25
+tracehash cafcf7e383f0f1c9
+tracehash 75a15e8ecfbeef12
+tracehash 83a22a57c0385323
+tracehash eb809da2b023e979
+tracehash a310d1dde5c6f384
+tracehash 978c9e6b0e479bbd
+tracehash ce32f07635522fb7
+tracehash 1c06aab28412913c
+tracehash f89883edb0edc64e
+tracehash c705e769cd6e5e70
+tracehash 396b649b9c0870f8
+tracehash 4ce5f62d94656d11
+tracehash db2999cc473cc613
+tracehash 97beaa26d7033650
+tracehash 64a83f3c66dd7f68
+tracehash 66c437380eee726b
+tracehash e2def19e6ef216e7
+tracehash f301db1e4f4cc0ec
+tracehash b5aa1381d0ed6010
+tracehash ba8183066df8523f
+tracehash 397a2067aafbc953
+tracehash 15fed1ef4abce2f5
+tracehash e76def4aa8a5efe6
+tracehash 230685c759580f2c
+tracehash 30841d75dc302f26
+tracehash 3bcfc7271969e604
+tracehash 3a926ceef30311ea
+tracehash 9f3f1fd05a377991
+tracehash e7e4e6f1b5150c20
+tracehash 904e2ea33f9af118
+tracehash 3ba0c44cb9ccdf8a
+tracehash 7b7f40e4031fd295
+tracehash 4d8e9f9dd656aec0
+tracehash 645429e85bcb7ad4
+tracehash d555d35a85751628
+tracehash 1c29c1b2585838e9
+tracehash b29d0577f080d13d
+tracehash bdadf6a11aba19c1
+tracehash 4bc03a91194928de
+tracehash e07790027de0d5a1
+tracehash 64f7d5c628d9a4f9
+tracehash 8e520698efa78714
+tracehash 8432a24e1cfda87b
+tracehash 8cd1b7cbb6209f81
+tracehash 1f3da382740ae4fa
+tracehash a6a61ec22d438e4f
+tracehash 77a45547ff3ff326
+tracehash 8835271c47de61f2
+tracehash da667c59508391d1
+tracehash 0a0fe6b0460cda57
+tracehash b8bf9927bf2039a5
+tracehash d96bae0b5c3f857a
+tracehash 4a09f9ac7b5c0944
+tracehash 3ff4023fe77f4cb7
+tracehash ce01b90a6d95f5c8
+tracehash 8b79bad4d6bdf384
+tracehash 5c0c0f2dbb0833df
+tracehash a0c5631a0f148b2f
+tracehash f87fabd6b362c061
+tracehash f52f6ef3c1b66bdd
+tracehash b8ea856aebac9d5d
+tracehash b669378ef6f7e70d
+tracehash c07fbc1c917297bc
+tracehash 3c5e157463015344
+tracehash d3b734ab3f833afb
+tracehash c635848deaafe0a5
+tracehash 7a58610b09b98f12
+tracehash eba29cc873802b44
+tracehash 03ae3728089ec475
+tracehash 603976f8db2efcbb
+tracehash 5f432a1e604db6ab
+tracehash d2daf7cea6aa0e2a
+tracehash e17d3e0de6bec8fa
+tracehash 864779e195ee4126
+tracehash ec371ab63b912886
+tracehash 74703c4e22d2e491
+tracehash cda6de404ffd5eb1
+tracehash caabe2f17c9f2074
+tracehash 628b518ebcaed95f
+tracehash 7fee9b35ae0d09af
+tracehash d4e0d753da9f3b3e
+tracehash e23ccba309fe4a1d
+tracehash 754b587743d70753
+tracehash cc0ea5bdb96cc087
+tracehash 3ba526bb5ceb8381
+tracehash 31723b3787a1cd10
+tracehash 1b6ccf2ed470cf6c
+tracehash 15fe1ad67071a1d7
+tracehash 0c4f523752dc338e
+tracehash 2bb0a9277bb24b32
+tracehash 2f0faf7d5665496a
+tracehash b40e518bcbc1c917
+tracehash 86db4b63c3393553
+tracehash 1cd03ed38759615d
+tracehash 31f48a96a54d886f
+tracehash 71f70b7fea25fecf
+tracehash 81818a790ba5dae1
+tracehash af2f6a0ae37ec4cf
+tracehash 968fe4102318a21a
+tracehash 5c40bf4bf30bd544
+tracehash 4d63e82f4e9dfbeb
+tracehash 9d2601668867af60
+tracehash b74124dc3a3a025e
+tracehash b6ab33d5382302f4
+tracehash 5219e953a7b24cd5
+tracehash f06c0bfa8e41413a
+tracehash a7b527891742fa6e
+tracehash 731043a034206b47
+tracehash 98d6baf0a00b21a0
+tracehash b8d6f6b461c43fe3
+tracehash 4fc2e344f6d13f69
+tracehash e70a5430cbedd4a9
+tracehash ff3f26b8b1a32123
+tracehash ca8d9beca5379f0c
+tracehash 3ace2872b19a029e
+tracehash 68698d436c5d7778
+tracehash 3d6a79eff315b81f
+tracehash a76e95460b3deb1e
+tracehash d2d9eedae23e4954
+tracehash 301e660d5d440e75
+tracehash af10d44de09c36ce
+tracehash 7cb7405fb6188149
+tracehash 9c58f6ecfd1efd23
+tracehash add8821aff571e5c
+tracehash 7d3d14350577a149
+tracehash 180680405656785d
+tracehash dfe7506ff2ec4423
+tracehash 51225331e1061989
+tracehash 10e06a389a24e232
+tracehash efea01a2aa05b752
+tracehash c8304edb04ca37fd
+tracehash c8df2c3e865e2f57
+tracehash 56c6f6e942d81694
+tracehash 90fb0abe511c5cf7
+tracehash 881653b51e585053
+tracehash 9d4c68abe69ce4a1
+tracehash f4e4732132a94414
+tracehash 2ac981d003d78e48
+tracehash 81eb2c179aabb760
+tracehash 523f76f6785d94e1
+tracehash 5512e198030905a4
+tracehash 5de3aef86bac448c
+tracehash cd520af0d33dac90
+tracehash be46f774ed33d22c
+tracehash 9b5f83b1fa182573
+tracehash 13f75215d3d32005
+tracehash 1677b1e4df6edd27
+tracehash aded7d35e812a93e
+tracehash 45da15065d920cf6
+tracehash 7542b94a1f94225a
+tracehash 61842b61896e5068
+tracehash 20d194ce601e8629
+tracehash 020c83f4e14d9ed4
+tracehash 5a748cdfc72f2fab
+tracehash 76e5b821897451f3
+tracehash 3e076f6fb6121a4e
+tracehash b57e60a85426db8c
+tracehash b9594fc8f618cdbf
+tracehash 0b0f6a5efd837930
+tracehash e4df017d7e3d342e
+tracehash 614dc0c1c6ec9555
+tracehash 352bc60826f5934a
+tracehash e8ef39a95dd04a44
+tracehash 4b8f8bb897c645ca
+tracehash a3e8b0661fa13abb
+tracehash 06e84d29904e3e08
+tracehash 02eb08938970ce62
+tracehash e6d3d45b9940ff3e
+tracehash a64bd0b5b932fdd9
+tracehash 896cb82846904518
+tracehash c34acfab79205224
+tracehash 1ec08cd801c6d08e
+tracehash 1e3018deb2d01d47
+tracehash 296dd4f27f7dc74f
+tracehash 7f634aa35b1de71f
+tracehash d554203c43ce6b92
+tracehash e822e2e33c6cdca9
+tracehash 69fa7f0f386c4a4c
+tracehash cc50ad471892dd92
+tracehash 56d7011a6e7eda37
+tracehash 08ae5c0513e71adc
+tracehash d7a0dc88ff4c0e96
+tracehash a0d8b679d6a9c28b
+tracehash 370a76544459c2e2
+tracehash 8b67c8489cb108bc
+tracehash c5fc3766034b378c
+tracehash c044847868279e49
+tracehash c36fe4962f9d5eb4
+tracehash 5345b95090998144
+tracehash 9f100d11f4c57707
+tracehash ad62965eddf141bd
+tracehash 270e9e08d93b1657
+tracehash aa480ec8df6f239a
+tracehash 0b112e5bbec5cec5
+tracehash 59a2a32e5985d147
+tracehash 8046848256d41f52
+tracehash c81a3b51e011995f
+tracehash fbcd47946036afa9
+tracehash a9eb6a94e0888193
+tracehash 90919acd520438ba
+tracehash 16dd6c9215d3a706
+tracehash ccf9b20628e74eb8
+tracehash 894352a8fcd853ca
+tracehash 5ba6333fb45044b9
+tracehash bee56a7e37148842
+tracehash d843b4215cd3a8c6
+tracehash a54059b6d4bfae1e
+tracehash 52ffd00785a29f6b
+tracehash fbcd7ff20ce088a7
+tracehash ed1ceafb3bc45e68
+tracehash 8ef0a5b04277dc5a
+tracehash 33cc8dce9141dd3f
+tracehash 5c6dde00f605c537
+tracehash 983ca259a66e4a0a
+tracehash e81479ec243f57eb
+tracehash 5a9a006e09614332
+tracehash 79cea40eda2aba28
+tracehash 90e92b01fd57545e
+tracehash 612e0a354a24babc
+tracehash 10bfcbdc3475bfe0
+tracehash d614cc0ff931359a
+tracehash 36707b25baef9519
+tracehash 7c6f18be247d14a0
+tracehash c2ed77cfe43bfc6b
+tracehash e8258afbdb00ecf7
+tracehash 92941ec290b997d4
+tracehash 8e1c36a423168b34
+tracehash 097a045400a66eae
+tracehash 0c7c8e53cd598262
+tracehash c9d13c08a323d08a
+tracehash f4782d0087560a58
+tracehash 3a11b848aaee8550
+tracehash 7af53b41f8114243
+tracehash 1add0af63c31bb68
+tracehash 8668787160fbc3de
+tracehash 6c5b4100e458ac1e
+tracehash 65cb889d20c24eca
+tracehash 11c967583ec9c482
+tracehash 8d5bd56b6764cde4
+tracehash 37a34fa0a7bc6ef5
+tracehash 83d3b29c161772b5
+tracehash 4b715fdb08e95a5a
+tracehash 9d59c709b7f4b2b5
+tracehash f58cea072aa327f4
+tracehash e838da52d9a38250
+tracehash 5fd4b5edb321edfb
+tracehash 43baad8e749f0a55
+tracehash 55d5c061c5121d81
+tracehash 332bcc735c700baf
+tracehash b01dc75b6e47bd3b
+tracehash 976d55a72974357a
+tracehash 7625f25061f9c75d
+tracehash 465dea3d3d836d6d
+tracehash e8b1fdc433948b13
+tracehash 08c929494d27d3fa
+tracehash f2ed06fdc0da3626
+tracehash fee15cb7f15f9751
+tracehash 797b29b2a397ab68
+tracehash 8bb97b97670cfa04
+tracehash 68f6c1dcf8c14a7e
+tracehash a5213a4e4fc2e171
+tracehash d81bf7f20e9e8846
+tracehash 87dd161edd82a31c
+tracehash 4edaa5ad7ef56a2d
+tracehash 53dc4a93382bac8e
+tracehash fe3763e462214e7c
+tracehash 107d60d462f2d4f9
+tracehash e76fe79880ce8ad1
+tracehash efd89bdd31d7f1ea
+tracehash 2c353016d54e0e0f
+tracehash 6a28fc9f67b07a59
+tracehash 1ea0435f1b1016b3
+tracehash bcbe4c65edb8c390
+tracehash 26a07ea7020e3c82
+tracehash 1d315fb6ae7e8ff0
+tracehash 8e59901299f502aa
+tracehash 9f49cc418d151dbd
+tracehash e040462de61f0e24
+tracehash 2b4816c2212737b2
+tracehash 3bd8b11f9a5e03de
+tracehash 808b96e1d077c283
+tracehash 440cd5b9f4dc878b
+tracehash 5773de707eaf19c3
+tracehash 5edb92f473f5b04d
+tracehash 014d2cbef78d92e1
+tracehash e750b841195c58e2
+tracehash 85c7daca5ceac997
+tracehash f3bec6430291d943
+tracehash 4a75fa054d91320a
+tracehash e802960b62742e19
+tracehash a7263501337337f4
+tracehash aa77687d2a5bdec2
+tracehash af981d41c4c0f4a5
+tracehash c4bd49c00ea994ab
+tracehash 4b29b694efd5df57
+tracehash c74b8598812d11cc
+tracehash b487754144cd22f6
+tracehash bc56f1871a5a7a14
+tracehash ffc6009e4fc7bf87
+tracehash ff2e5ad5c8f8ad28
+tracehash 37f739ae804e9951
+tracehash d87bcad3c42d38c4
+tracehash 5f032d654cdbc529
+tracehash a09328a0c7512b65
+tracehash e2a556789e87f6f3
+tracehash 2695ae1c08fb5381
+tracehash d8369280d6a70d69
+tracehash 7f7c06ae64818a84
+tracehash 1c1a47c6abdb984f
+tracehash 27a931ea82808170
+tracehash 2638e571b9713ef0
+tracehash e3f9ccb2e8ca859f
+tracehash 2ceefe40655bfafe
+tracehash 07e6ed64f98f45de
+tracehash 532595fc0917c4dd
+tracehash ce6a11b0acf88b4d
+tracehash 8bffecd0ae6fad65
+tracehash 839ecdbbcf4e4e6e
+tracehash d187a89e1103b96f
+tracehash e3112b9458e20542
+tracehash 62c42305f45bb579
+tracehash 816ae68f75860b65
+tracehash cb718072dfeea980
+tracehash aa5dc4927d35baf0
+tracehash a337fdd3398b5041
+tracehash 5fe499ed1a97e483
+tracehash a8d7fe9c4d14f040
+tracehash 75b7f16d7bc82b08
+tracehash 80365c8302b19edc
+tracehash 44dcdce697d8f832
+tracehash 92491ee00f4e3be8
+tracehash 204c00a2e5b42593
+tracehash aa666162724d793a
+tracehash 149c52c449e94cda
+tracehash 34d71309838a11ec
+tracehash 1bd9c350c9e20222
+tracehash 846475d51c28c0ea
+tracehash d0044c559dd14d6f
+tracehash e6fbe61aa9342958
+tracehash 5929e62573ab9455
+tracehash 15dfee2d2d46cdce
+tracehash c6dd16416cb11acd
+tracehash 99e59b92f6161875
+tracehash 502963af5487d262
+tracehash af295a53f8729fc9
+tracehash 04056972c9bcb901
+tracehash 0f1ab3e0a87f7572
+tracehash cf45f82a3e049389
+tracehash a057ef45c97fa95d
+tracehash 0f1263ad84abfdfc
+tracehash f5fb2eefcdcb9a09
+tracehash 0738f38d196c780e
+tracehash 4da407b49b78c04e
+tracehash 88b03802d80b2f76
+tracehash 7480bf6c5ea4ba5a
+tracehash 6c0cae4ab7c08ab8
+tracehash cd7efee4d53e4604
+tracehash a2dd5a141b78e1d5
+tracehash 84db318be1cda496
+tracehash 1659899a61830526
+tracehash 6d6cff41883e0cb2
+tracehash 5900bf2ad17f44d7
+tracehash 0ad723dfc1d29e7d
+tracehash 28e5108ed4549f03
+tracehash 0f82ab1a217222e0
+tracehash dc8e68bd57e272b7
+tracehash 3b13fa296bcf8f79
+tracehash 2dc5c294c3e70538
+tracehash 0960c4d664d26cf9
+tracehash a5ee906784923423
+tracehash 76eca43913af415c
+tracehash 7bfe42bf378d4a25
+tracehash 1efd518a76d75c06
+tracehash d403347424a3e603
+tracehash 70a211648cb3bd1f
+tracehash 82469edad59ae83e
+tracehash 4fbdd0583f064431
+tracehash d9e8aa7e65228afa
+tracehash 0f23a01a51ffa74f
+tracehash 8338ebc2afcafb3a
+tracehash 47d7c45672f81cf7
+tracehash 6bf4f631e995ec61
+tracehash 3e8c80ef9b83e5eb
+tracehash 0c6e369d846e7bb5
+tracehash dc208f62680daf69
+tracehash 3987794ccd9c5936
+tracehash 2fac156dbf52b422
+tracehash ee287a3194aaca58
+tracehash 48d87381b8be0b1e
+tracehash b3c51d95dacec807
+tracehash cc68b46406304d75
+tracehash 370ac2cedbbf0a9e
+tracehash 71bb29116024da67
+tracehash 0f7a97ed53b0eede
+tracehash bbd74b59c0c16e31
+tracehash 5683c14fc130c0f3
+tracehash db011dcb2afceb43
+tracehash 93518ecabb6aa0f6
+tracehash 20583546326ee1f6
+tracehash b7b3d6bcc0a60548
+tracehash 450769232fcaf88a
+tracehash a469debc3450ca43
+tracehash 02af2b433d901ff2
+tracehash e6e1c815721a854b
+tracehash aab044835312d11a
+tracehash 5cc47d3c34746f08
+tracehash 1f008a1aaa38b9aa
+tracehash 66aae6e33b04606e
+tracehash fc000f159d371aea
+tracehash 8fb038bde1388589
+tracehash 7fa4dd02c68ae397
+tracehash 2c063d9abb2a4dac
+tracehash 226fccc644d503db
+tracehash 966e674f3ebaf16c
+tracehash 6961a1013972a9c4
+tracehash 6cc9620341a472ea
+tracehash 7128d965707d2e41
+tracehash 3b9af72c6e0dad25
+tracehash f7a786dc1818888f
+tracehash 8913ff5a71f6ef86
+tracehash 45ed0e07261743d2
+tracehash 73484cc556dd4c09
+tracehash 114022e506d20136
+tracehash b49c9985bdb56b8b
+tracehash 7644d70068ce1be6
+tracehash 3c960ab1d78d112c
+tracehash 5c538c900d2489d8
+tracehash 415a55f41e0f901e
+tracehash 78f6588cdeef1678
+tracehash b4c3c4bfd2b0973a
+tracehash 1baa7be53916c30a
+tracehash 6217d555430e14a1
+tracehash 11ceed8c40f50791
+tracehash 1d3120890baec2b0
+tracehash 6ec50d68ddfebcca
+tracehash 15b0d96daafb9e69
+tracehash 2960844b0a2bafcf
+tracehash b87321a6bbb8b2fa
+tracehash 57b5fd65fd5d6dce
+tracehash fe517206b9471f25
+tracehash 2926b5862881da81
+tracehash 490c89aca65fbf6f
+tracehash 55356cc07f2a4a6a
+tracehash 66211047c864516f
+tracehash d2f75ee6567a5fdd
+tracehash 630dc62eccbd9c78
+tracehash 0c2433127ffcace6
+tracehash 73ea5cf8b0ed3007
+tracehash 6da067de752fb068
+tracehash a7ded52d3ed73d88
+tracehash 80559fd05a842734
+tracehash b98084d75da47960
+tracehash 9a103a28bf8888fe
+tracehash 839926cc47a8b08f
+tracehash 8112f878535e3306
+tracehash ec37631eda4eac0d
+tracehash 9224484491067d7b
+tracehash 3f64f61b0103f691
+tracehash 26aca81f939f69ad
+tracehash fa9af6fa76efae16
+tracehash 609d6f0401b6c53b
+tracehash cae557dc9fe578aa
+tracehash 79d187da1813715d
+tracehash cbe25e48c49a83c7
+tracehash c7db20c09a5942dd
+tracehash 63e33ff3b787cb6f
+tracehash 6c5e25cbb083ba46
+tracehash 019f211ee565a3a8
+tracehash d71cb7733b57fe1d
+tracehash c5b999880205cbb6
+tracehash b13f797fe406346d
+tracehash 55097f75dd96c767
+tracehash efb6b817238cc5b6
+tracehash ed9e7e44ccd27ee9
+tracehash 0ffce0292a5e0761
+tracehash 0456eafe79fdb20d
+tracehash 2aaf76545c34eac2
+tracehash 0c2d0d2ecc48888c
+tracehash 9884c1c504f5541b
+tracehash b11cf8adc709182d
+tracehash 8e33e0bce1a2403c
+tracehash 07ba6d459fc5a294
+tracehash 640f8f1b671b8f69
+tracehash 6c48bcbc3e526afa
+tracehash 155183ea8e3e7b03
+tracehash 535a047dd85e7e53
+tracehash ee4999ea6d8bbc88
+tracehash b770ed6d20c7ea89
+tracehash bb1057f19c2d789a
+tracehash e5c40aeba5b0bb61
+tracehash 17d7dd5a49d65498
+tracehash 7439414aab717cd0
+tracehash 077ddd957c4da4fc
+tracehash 8b0abb239eeddd2e
+tracehash 02a0cfa1c7333706
+tracehash 403067e106b84120
+tracehash 648dbfe29e18e38b
+tracehash eea8e04a9c826dd7
+tracehash cd1eb61a96e924cf
+tracehash 912f33068452c52c
+tracehash 7eb684ad2370f6f2
+tracehash 8d7fac6a430fb895
+tracehash 8a10ad7ab415045b
+tracehash ebe20ae1539adee5
+tracehash 894dbe1991a0bd83
+tracehash 3e10f42a68c6d911
+tracehash aff4328dacd32a65
+tracehash 6bbd7df25507bc36
+tracehash 07d013917e6a783a
+tracehash 06b7309f53d211d9
+tracehash 7962554cc37d0aa7
+tracehash b1086b51258d0b81
+tracehash 5e29d2b82146ecb3
+tracehash 163fcfa746263333
+tracehash f14a7e5537ab173b
+tracehash fa06616f33e6492e
+tracehash 41283a99c888b597
+tracehash 3bdb31a2f336575b
+tracehash 2013a99e97711bb6
+tracehash ad9db7e6ad9d34e1
+tracehash f09d4ec784bfee67
+tracehash d2476b3a15bd67ad
+tracehash 11a1ec595b4617f9
+tracehash 5e7daaf5269ffaac
+tracehash 2f3a68dc3fb56a1a
+tracehash 75ec7e591e707d82
+tracehash f131c2e88614b1c7
+tracehash 2f02f00332ee4e5b
+tracehash 3d62894f440ed920
+tracehash c2af873cbeec4dc9
+tracehash 02340de6aa784405
+tracehash 46474b22d4aeb872
+tracehash e6fe6dd1d4c0715d
+tracehash fe7c677c16b16042
+tracehash a48d588c0e1e5bd4
+tracehash b79454baffaf1240
+tracehash 8eeec496a75712e5
+tracehash 3c722758bfd4f817
+tracehash dd9413c30349d6f1
+tracehash 24be695326874780
+tracehash ca004918a6311f5e
+tracehash cf835c3a1fc8e130
+tracehash 93862410625ec8ab
+tracehash 65438bf0c6200fc4
+tracehash 804e42a3058d68c4
+tracehash 435409cc7e550ade
+tracehash 5a1f77ab9e95cef4
+tracehash 4ec5ea66bb65ada6
+tracehash 0b64e851847234ac
+tracehash e6f87c3142f0eda9
+tracehash 9106402deabb5758
+tracehash 389756eed3f9da13
+tracehash b620f83c542a1b57
+tracehash 7a9473c555ce2058
+tracehash abd9f51436e37de0
+tracehash e4190ad0deb7a4b6
+tracehash c0c7ba60ced6a6c0
+tracehash b50fbcd019863186
+tracehash 8e702db617dfb580
+tracehash 0f89c849a64e4c32
+tracehash a987511739890e85
+tracehash 5e9f5c41fbc60235
+tracehash e98ae18f1eb242ce
+tracehash 107ed75abd4a71aa
+tracehash 8dacfa4e5cb9e835
+tracehash 0f1773bd5d6b182b
+tracehash 6d71a81f0a1b2b0b
+tracehash 6eb1a9d62305419c
+tracehash fe0ae4b299e88298
+tracehash 1273e31c61570624
+tracehash f95a63a17a0ca378
+tracehash ee2528f155e06706
+tracehash 5143605f07a70a6e
+tracehash a5ebbec829246161
+tracehash ff677162d404452b
+tracehash 94e07dd4eee59410
+tracehash c114233e5f81fad9
+tracehash ef2bd67301bc9a95
+tracehash b6bd3d4724c09ff7
+tracehash 8fba35d01724fcb4
+tracehash a5dd52b679628b2a
+tracehash ac97449b32c8a383
+tracehash 930cd831c55e334b
+tracehash 0553a8cddebacc61
+tracehash ca15cce4240276e2
+tracehash 735d301abf739ed0
+tracehash 6c26779fe1902884
+tracehash 33b269555aec8728
+tracehash 5d723603646ea60d
+tracehash 082fd6a19bd95989
+tracehash 15077f5803473f10
+tracehash 68546f7f547c34ab
+tracehash e37a9f8efe547472
+tracehash 0a0273e8dcd01eaa
+tracehash 823b3afcdd5a7beb
+tracehash f8de33fe7395aea0
+tracehash 23102a44e4133608
+tracehash e2b21015d6fdc252
+tracehash 05548dfb4a195ca0
+tracehash c800c482d46d0782
+tracehash 524609c64d2d2fb3
+tracehash 3e6a4df7e1d59f1e
+tracehash 7a38362a9e727778
+tracehash b26a623a22108194
+tracehash 12536b122868ed9b
+tracehash c4ebf108df61f382
+tracehash 4698c58a7962e05a
+tracehash ca00fbf9c40899a7
+tracehash 7d10974a8a7ad26a
+tracehash 710b9cdc48010665
+tracehash bd115deea5bb7d90
+tracehash 0b5d041395331a45
+tracehash d68cc7532aa8d250
+tracehash 6b28557c55ea0d0d
+tracehash 468775398500f11f
+tracehash 6d4a51b5cef28f25
+tracehash 5f49ac5325a40cd3
+tracehash 50b974057dbb6b3f
+tracehash 362f4fee067e359f
+tracehash 9a8ef34eff7a69e2
+tracehash 531362c471ef7740
+tracehash 6c7941dbc1d3b6ce
+tracehash 90e4119c94a83123
+tracehash e9ce4fc77cd4cdd5
+tracehash d89c08064e040a4d
+tracehash e788374b40cf3090
+tracehash e85c90983c041900
+tracehash e6d3554a9593cf3f
+tracehash 3f32bc90eaf41551
+tracehash 89479abe44238754
+tracehash 19cd89794b9fa27b
+tracehash 30efceba8b8f0e53
+tracehash a51f8456ee965a14
+tracehash c325c421da67fcee
+tracehash f6906226eab200bc
+tracehash 4197dbdcb8d1f8a8
+tracehash af9023252290ae6b
+tracehash e7f92226b3f73b56
+tracehash 23d9b67220729eb4
+tracehash 968481bf29c1b33c
+tracehash efcf315c32efa17f
+tracehash 86cc7ab1a68e7835
+tracehash 8819947918be8e1b
+tracehash 4b14608ff54bd95c
+tracehash ce333e4991669157
+tracehash 95a6a64034aae3c3
+tracehash 2f50c4641b1b8add
+tracehash 38597c29bb14ebe5
+tracehash 7e718cb3175191f8
+tracehash 5a03082d5734a272
+tracehash 554ecf3db5487500
+tracehash 30bf8b7a386f4bea
+tracehash 04b1e532bb18e338
+tracehash 02b3812856419c7c
+tracehash 811c4324cf79f534
+tracehash e30b057db42db5d6
+tracehash 647d322ffdff202d
+tracehash 413c1421ea2a214c
+tracehash 7a747be73e5969e4
+tracehash e51511b5e32db62f
+tracehash ace82ba837ba8eb1
+tracehash b484e3a716547725
+tracehash b2cc79ab568260c1
+tracehash fccd2c9a2a629306
+tracehash ec479470533c7774
+tracehash 5e2ad576138ca6c9
+tracehash cdb2d3e0735db908
+tracehash 339213272a3e686b
+tracehash 24327a80146ba130
+tracehash 861ecc6c324e7fa0
+tracehash f585de196373e7ab
+tracehash a83cba7771492d0e
+tracehash 3ae39744b6d5f552
+tracehash c240eed9070eb2a9
+tracehash c0f786ad4fc62310
+tracehash 64a0ded99523e4c7
+tracehash 02be41f8f65750b6
+tracehash 2e0593ff08541d34
+tracehash 5d107560f7a8cd8b
+tracehash 20f9d4b85c92eea2
+tracehash c0709e99dfe06396
+tracehash 182001d965f395f7
+tracehash dc5b76396a443bff
+tracehash a553a63c57b97f89
+tracehash 962d01fc5d6f13f9
+tracehash c07979d34a2d60db
+tracehash 1cf554f134bee489
+tracehash fa31751df086b098
+tracehash 5827bd3c30d4008c
+tracehash 3f4e427e7c18b1f3
+tracehash 3ea0c8cd427c58f7
+tracehash b26ef4fdf039f9c3
+tracehash fa3aa3bfa7ea88d4
+tracehash 9063f69775851945
+tracehash 78c245265ff1d25f
+tracehash 75c1a48f8425a65e
+tracehash a62e5259ada5571a
+tracehash 0418dca6bc9792ca
+tracehash 5f6ddd3bd616de82
+tracehash 2f2fac62195cdb0e
+tracehash 4338b49e066ec2dd
+tracehash c8b4a58267595a02
+tracehash e7f9ad13622a5dbc
+tracehash 49f84b91bae6b747
+tracehash 9e2269d7b2a0871f
+tracehash 926c9bf3315af076
+tracehash 55fa3729c6a62c19
+tracehash dcd83e567b94bfce
+tracehash d28380ed7d90d567
+tracehash 05f85ee053c5b109
+tracehash 8874a3a9c1538c64
+tracehash 6a65c0fa7fa4b710
+tracehash fcd030805d22d9c3
+tracehash b4b4bc5c569ab5bd
+tracehash 292b273c58169caa
+tracehash ae15254590cc453a
+tracehash bff148a9275632b7
+tracehash 276b9e10ab953784
+tracehash 5925c86543dd5873
+tracehash 4ffb4cc84bb9360f
+tracehash 1efc7754c6d26d6b
+tracehash 319ebdac7566aab1
+tracehash b33c4be75f69ee87
+tracehash 9a7695e8f1ef8543
+tracehash d943de59472c3216
+tracehash 8b9b889ea3b82623
+tracehash 302da705ec7bf2b4
+tracehash 2101a04ee6e05d7e
+tracehash 0e213a0346b4515a
+tracehash 8af90d2443be07c3
+tracehash 06b132689c03dd7e
+tracehash 299e232bd0bc79c6
+tracehash a9c30e9e9cb9282b
+tracehash 4e6cc89057ac04d6
+tracehash b8b4aa7ed0b9600f
+tracehash 59f0110c980852a0
+tracehash ff36d694ecfc353d
+tracehash f51001aa2f79122f
+tracehash 688e568ff39d29f4
+tracehash 161687bbb35ca4e8
+tracehash bb8de0fd8fb59b96
+tracehash 2f230eaa87ee4cd7
+tracehash e2c9099b221b1e1a
+tracehash 90ce9753a07e1f14
+tracehash 94fc054adbb468a2
+tracehash 70af2d32a1459a16
+tracehash 27137463e6b12b45
+tracehash ba4cf556ec795227
+tracehash fa1837a3a7cbd450
+tracehash f4ad981ee5b42bb1
+tracehash 1d31b76be48e166c
+tracehash e3b8a34f7484e10b
+tracehash 669b74c2162f0d15
+tracehash 42b832f4c0957b06
+tracehash 94e0230719ceebce
+tracehash 13b6ebcd9f752f1d
+tracehash c02a56d45608b0bc
+tracehash 7098a1a6cc635748
+tracehash 15c624e38a17f3ef
+tracehash 1f6eeec8f9d888fb
+tracehash 1a5923e28096e58d
+tracehash 8a880d2b360be154
+tracehash 5bc10e0e24109b21
+tracehash 90aaf04fd80d9178
+tracehash 541bbf3033ac4175
+tracehash 5ffe3dda43bf0884
+tracehash b609ae959ea158de
+tracehash 6fcebe120faefa9e
+tracehash 59200764861dc4ec
+tracehash 2c0af46d1ce42b0b
+tracehash fc243e1c77b57e8d
+tracehash abd4027d6d6ae554
+tracehash 28343db71dc557e4
+tracehash b8a4cce81bcde42e
+tracehash d8c4f777fdfe0236
+tracehash 0e4b38f6898ddbb8
+tracehash 5646f1ac98b99875
+tracehash 2c299b0bb2c39b06
+tracehash 2878e1ddeaf6bc11
+tracehash 7c8f428282092977
+tracehash 4bded60400cce9c2
+tracehash 6115ccb08845690c
+tracehash b6894057b2d87f4d
+tracehash f756cd98ef4b5fc7
+tracehash eb4ec6d43142f436
+tracehash 38841461010afa5d
+tracehash 25a057575257e496
+tracehash afc6c4f8025034bc
+tracehash 6680ad368c71db1c
+tracehash 9695abd522f59562
+tracehash c44aab551b7b4554
+tracehash 229fb6d010fc5c0a
+tracehash 838b790662a577b6
+tracehash fb65489c1f613a24
+tracehash 7cadf68ee906df20
+tracehash 185a2a3564eb5ce0
+tracehash ffd739b90ef9ccc2
+tracehash 60bf0ff2467023c7
+tracehash c4317dbe197b3edf
+tracehash dbb331a006f2b688
+tracehash dbeb91f08d9a2192
+tracehash b2cc701d13ce47f5
+tracehash c37a1d20845400d0
+tracehash 3521604bd38515d2
+tracehash 85c297e0557963cf
+tracehash 72c012268ca299b1
+tracehash c4551aa490b716ea
+tracehash d634c4d7096ac627
+tracehash 2fde5812d974947e
+tracehash 4c6dac55870dba08
+tracehash 7e3a0e254a73663b
+tracehash f05831b14ea44c55
+tracehash d4254b97cbd68d54
+tracehash 2bc624e7702f5330
+tracehash 9f56d11e6446fa9b
+tracehash cbee90d0bd70c89a
+tracehash 3b37c648418b26f1
+tracehash 22665b33f583f7b2
+tracehash 2c009f1cb120b16d
+tracehash 49d8c0dfefd1e00f
+tracehash 4f3ed17eef42275a
+tracehash 117cb296cfa9bfe1
+tracehash 15aa18d8d14e5779
+tracehash 6d3a37a7620db75f
+tracehash 2fdbecd13ecbc43e
+tracehash bfe249f66448ed9e
+tracehash 93938e7a8aacb4be
+tracehash 5846d5e75b01202c
+tracehash 3c609c82bb21b72d
+tracehash 4f677f041cc5118a
+tracehash e88e860155aeccca
+tracehash 21f889955f8136a4
+tracehash 932995aec8712d4e
+tracehash b5a981a1eadbc32b
+tracehash 4f08d337834ad0a8
+tracehash 65fa006d29d15a5a
+tracehash fb2e762644407b6b
+tracehash 290b5b0217ed5f79
+tracehash 294b743bedd9d629
+tracehash 9c7e53c3280e6063
+tracehash 468576e16c417116
+tracehash 63eb6607d2aacd90
+tracehash 9508f80de626e13d
+tracehash b4f8189a55361fb4
+tracehash bc18d9f0fb4f429c
+tracehash 2e29b45432b1549a
+tracehash 833724e8e0364a75
+tracehash fcd11f9fa3c2e64d
+tracehash e5ad5d4575cec027
+tracehash 57464574dbeb8bb7
+tracehash e9e6f5483fb99a2c
+tracehash 34db8bae793bb2f0
+tracehash 3abe11528d9e2942
+tracehash 2e2ab1aa45733c52
+tracehash 222bcd1c9d87fe0d
+tracehash 44254e3cd24bf964
+tracehash d31c496610b7d29c
+tracehash 126dba12c42652eb
+tracehash cd999967be93224c
+tracehash 30e9a518a995d853
+tracehash 4d03215c2047a7aa
+tracehash 1a59000c7c4aff36
+tracehash c4f832186f6a550e
+tracehash 4e99b8a655371408
+tracehash d56e0587182df524
+tracehash ce3acd396ba0c11f
+tracehash 4edaa9843d8ee1f6
+tracehash 8683f9b0947bb45d
+tracehash aa768be2116aeeb0
+tracehash 5741edaabff8dd7f
+tracehash 15b0d1ba497850d9
+tracehash 219c3edf06a20605
+tracehash 1c1df4a8a16f0705
+tracehash fa0402d825a1310b
+tracehash cda52db63c5f69b7
+tracehash 1c36b7366bef6926
+tracehash 68c46f82f0497b7b
+tracehash 83a5b17d5e7b2a49
+tracehash 80c129042c72c9d7
+tracehash 39a74c8bb483218a
+tracehash 4cf070da758d5e0c
+tracehash 41ea3f3e179a1a2a
+tracehash 5c76d60c1174ead8
+tracehash c5286ab74c3aa258
+tracehash 684bf2ddedeb9586
+tracehash 6f057cee78ffe583
+tracehash 64db22f0874d7713
+tracehash 605b3c71455d8fb4
+tracehash 50ec796a0af1a805
+tracehash 0cc1c2174364caa2
+tracehash a341d61555ab4c3c
+tracehash 163371174dfbf45c
+tracehash 1589a486daf1b295
+tracehash 1ee1b975e3b90ed6
+tracehash 86b3813778dbf9c7
+tracehash 343a25afebd5d879
+tracehash 77a42106acf92934
+tracehash d950b466e2f2aa40
+tracehash 8f21a8b58cb9c1be
+tracehash b508c29f69a6fde8
+tracehash b0674a9a827c0f66
+tracehash 21b5922374e96ffd
+tracehash 86d04f2d6da18ad4
+tracehash 1e2baec4d25ed7ca
+tracehash 9c4801816fa4b38e
+tracehash d41466a1e0fc1563
+tracehash fa7c34cc03b6fe93
+tracehash eaa37ba89035b173
+tracehash 44db01426d863866
+tracehash 4872e1f4f7fe04e1
+tracehash d7a5e0e1824a13c2
+tracehash 024d4a470d6b2a9f
+tracehash 49a72cee581dc2f8
+tracehash fa9b502675ebdb0a
+tracehash 9de207705d5217b3
+tracehash c5cb531e7e59e730
+tracehash 1fbe268ee4b93fa2
+tracehash cc7e2ada797fb14d
+tracehash d7adf49f87e964c6
+tracehash 68602723e14ee51d
+tracehash 881eb2cca6d1d7dc
+tracehash 096dbf9fd1903c3a
+tracehash 74e48cda43baa0c4
+tracehash 6f8d13795d5f1bb5
+tracehash 13b6d8e5fed4707e
+tracehash b9aea3d9ef72d9f9
+tracehash 8b346ccd62878cdc
+tracehash 9a9cb7156ca6f47d
+tracehash d9ade793666ebfc9
+tracehash 3d92469fe18e8993
+tracehash f21776fd14d6a93c
+tracehash bad5f61e7c01018d
+tracehash ed9927618dfd3258
+tracehash cad90c6b38d2777f
+tracehash d6056ed7728902de
+tracehash 7cb3c9f3fe899a9f
+tracehash 786b3018ac45ffb7
+tracehash ba957f26312754e2
+tracehash 63f45280327e072e
+tracehash c3ef803de022a185
+tracehash 1d71e751ec6a0b2a
+tracehash a78e747eb42377bd
+tracehash 9b12b2de959af39a
+tracehash e17f7c527d9496ff
+tracehash 5bb9663597c348c6
+tracehash 1f3f3abcf27e61e0
+tracehash 400997fb7e0dbb49
+tracehash e2048067e9bea42c
+tracehash 100601964445a168
+tracehash d7dd1857f29e76ad
+tracehash db79f0fab52a27cb
+tracehash 61cfd99a5d439008
+tracehash aa3b60279335418b
+tracehash 143a8e826da8dca4
+tracehash 1aba2fd5ecfe7f0a
+tracehash 5ef960192e833264
+tracehash 578b3d328a2ded7b
+tracehash e79833ca9f7cf8bc
+tracehash ab9ef79deef1f5b6
+tracehash 849e36ae28a471dc
+tracehash 8168046a65fb12c6
+tracehash b36c45474e585ecf
+tracehash 112def0e373846e5
+tracehash dcfabd1d2179f3b0
+tracehash b435a66259052f59
+tracehash 048d5bcb05aadc36
+tracehash 9614043920476df5
+tracehash ace512cd43f4b766
+tracehash 642571e10f7ae618
+tracehash 7e99c83700895371
+tracehash 72a97efc0f5a13f1
+tracehash 4dd66dd7e5ec5052
+tracehash fa0098d81f514a57
+tracehash ae8292941d4604cb
+tracehash 8d9dd9795c35a0fb
+tracehash 41ff73151d64a463
+tracehash 9786e456ccf385e1
+tracehash ca272d947512469c
+tracehash c934d2c91eddef2c
+tracehash 6eb6db0794e6c5ce
+tracehash 5c9e37b010320d7a
+tracehash 5b7ea417c354169b
+tracehash 5ac473dc920f533f
+tracehash 2ed938ea398df54f
+tracehash 7d5947dbcc8051a5
+tracehash a5ba2b68c905e895
+tracehash 479ec0d60e68c2e6
+tracehash ff0015a4083ccc72
+tracehash e4a3cfc8c5bf85c0
+tracehash c7fa6590b15ae5cd
+tracehash c68cb087926ed21b
+tracehash 9fce67a159433229
+tracehash b9553242e23bd863
+tracehash 8cf3f78500993203
+tracehash f80f6895dd9fa08f
+tracehash 4cc0a2d0ae8f3b37
+tracehash 7b3fceb3e1af0807
+tracehash b888a104def1c8e9
+tracehash 9e5190a03f5877d1
+tracehash d725626fffd1b47a
+tracehash eab820374c2074fb
+tracehash 934f2f179b8523fd
+tracehash f11777c42f3050be
+tracehash 61c4cd6bbdbbd101
+tracehash 9296e8c40721f543
+tracehash 61dccf2720989093
+tracehash 6855dd982cb4d986
+tracehash a3590b9fcbb7822e
+tracehash ca8f0e0517220dbf
+tracehash 6b662cd118bf7b7a
+tracehash d5cf6c2a7892c655
+tracehash efc5babafcebf385
+tracehash aeb7c73449079e05
+tracehash 1f455a76f6c42317
+tracehash 336c254591546b2d
+tracehash 543f331397a2d2a6
+tracehash 16e7248572028475
+tracehash 8bee163d775e0f4e
+tracehash 45aedc037f4f8421
+tracehash f991f519d14a3061
+tracehash ef29addce22c189a
+tracehash 011da02c87cd1de6
+tracehash 55f96b035dad6390
+tracehash a21eb135e875b000
+tracehash 50db72938b0e1342
+tracehash 1947aa5ef5bec534
+tracehash c95c22e870a2c68e
+tracehash 756afb7a6473ba8d
+tracehash d494ae5e9d769866
+tracehash 2398055e3d21387a
+tracehash fda56d58d4dea8fc
+tracehash 96d26e9c1acea7e2
+tracehash 7b6119fedfbcf3c5
+tracehash b00218874c4f6639
+tracehash e8498fa34f832e34
+tracehash 73691aaeb8056f26
+tracehash de1f9e22e84e5a50
+tracehash a9f98446c21999b3
+tracehash 7184ef471f0b6aed
+tracehash b2b524b790505e15
+tracehash 947d7aeee35ad0fc
+tracehash 935b64de996be4f5
+tracehash 41f8788334d705f4
+tracehash 7f5e3d3d97a574aa
+tracehash 7e29370879a6e8f2
+tracehash 6d889027750d9834
+tracehash 626b6fee80ed3317
+tracehash a54a0196babdc05e
+tracehash 805ee31ce5e8148d
+tracehash 8b425373744bb87e
+tracehash 423748b28f508f29
+tracehash 9d892f20cffd283c
+tracehash e658920ea116ec76
+tracehash f66f94ac6c4ff185
+tracehash 5f7dca0963c98ecd
+tracehash c8ec847b8021bccf
+tracehash 5d67b250f5246a09
+tracehash 1f8040c3309df5f6
+tracehash 7445e1ab0792f68c
+tracehash 0fee605fb067136f
+tracehash fd5fa56e441552c2
+tracehash cf1edd4db47c2ee0
+tracehash baf3fc885762a14e
+tracehash 183bca79feff702d
+tracehash 350e14165bd07383
+tracehash 22ad492231a9d65a
+tracehash ee975c4ef45c9c3a
+tracehash cf3cc474b7d22fa3
+tracehash fab2a0d40510b84b
+tracehash 22f3e7523bfe131d
+tracehash d4f8f5490f03b545
+tracehash 3dcf8a30a5acf8c2
+tracehash ee4a244f07a4e1e5
+tracehash ec7bf3b0193e262f
+tracehash e3e8b38d6a2ef6b0
+tracehash f3c58e939935ac5d
+tracehash ddc7b6b6d7692229
+tracehash 2e5feeb48ffeb383
+tracehash 137d31e64427621d
+tracehash 475267b4b234de7a
+tracehash 06bbc990789b83bd
+tracehash bb66be85145ef853
+tracehash e9a987594e5c61e4
+tracehash 71c4cb4df04cbde8
+tracehash cf62d115725b2b16
+tracehash 91c0c1fc06a01749
+tracehash e57931c2003dda9a
+tracehash 374aaf96fa0edb85
+tracehash a874813fadbaa498
+tracehash faacbdff3a4ce851
+tracehash d9e741c68f7c2590
+tracehash 26ffd900e9b2c04a
+tracehash 57e6338b2f0c941e
+tracehash 79573b25d147e27d
+tracehash 617938654468f5c9
+tracehash 9cfeeb283ad4bbbf
+tracehash 178955cd3cac3256
+tracehash 3b0481d560ebc693
+tracehash 5fdb0f02bfce247d
+tracehash 1255f47e0aeaa004
+tracehash 2214b9ce0bd51b61
+tracehash aa704eb8b1fd2106
+tracehash 5fcf852389d98102
+tracehash d1182acc5d0b47d5
+tracehash df4ba7526285124d
+tracehash bfe728083d343a4e
+tracehash 69e3581115d016c9
+tracehash 2b80a0eb9862d67b
+tracehash 01485e2f91ca6e17
+tracehash 7977e64f9863144c
+tracehash 286ff8f81da9dc46
+tracehash 9077e02bc645cbd9
+tracehash 12d66d1e945deadf
+tracehash d44f39d796f99231
+tracehash 17d1bd9fceb387dd
+tracehash 8c4cb7fa95fe6b28
+tracehash a0ece65cbaea5090
+tracehash 8caec1a421f5bae0
+tracehash 02d1d2fb6622b105
+tracehash 97351eaa38d592b0
+tracehash bbfa401f31a2cf23
+tracehash aeb0ad1c4fb7adfd
+tracehash 591ab319fca99acb
+tracehash 5c1e538dbf763b63
+tracehash 198113ec2a04849d
+tracehash 70e0fbcbe39d50b5
+tracehash 5749b29b54342af7
+tracehash dec24e63c7ea9df7
+tracehash 8156da2a7d906fb0
+tracehash c09dd69933da64ff
+tracehash 40d07a3600af34d4
+tracehash bf4a68abd49ec3c9
+tracehash 32b5b2031e45fe45
+tracehash b56ad6336b14b701
+tracehash 2f308cef2129b4b5
+tracehash b24f02cc814f49c3
+tracehash 14fd01e76bb98149
+tracehash 9d9c675b2a8b5781
+tracehash 404d82a72385322d
+tracehash ae94ef07162f7e3d
+tracehash 56fb8d43b921327c
+tracehash 7142a43221b75a0a
+tracehash e7540339ccf9b32c
+tracehash 001be04c8e85b0cd
+tracehash 4a52b9009dfa673e
+tracehash 4a6551d52149e0aa
+tracehash 6d4b23fa5a886558
+tracehash d44191033cf25d9b
+tracehash a0facde01b60f478
+tracehash ba58251b7bb1487e
+tracehash 967dd6f5f9e15da9
+tracehash ed25879cc316fe89
+tracehash bda75ae923c5aa95
+tracehash 77249c0e9dc2aa4b
+tracehash 3986b1244f348ada
+tracehash 7e221c957f934100
+tracehash dda39434e860a422
+tracehash 938824d4d8b3a546
+tracehash 678fd357444e5b71
+tracehash 404eb117a95de16b
+tracehash 0bd38f7165bd46d7
+tracehash b16ef64deb83cb52
+tracehash ebb5ff38b0869609
+tracehash 646e466eb4cca9fb
+tracehash b510a2be3900c909
+tracehash 8b25b3ccb054ab28
+tracehash 32c1f347e6eb3a13
+tracehash 4c3e714c475fc62a
+tracehash ee69563b7c3772f9
+tracehash 4125d5fc5eb7ac68
+tracehash 461f12de973dc1e7
+tracehash a5663e0cc5aed005
+tracehash 0cfe01c51dcba550
+tracehash 694a79a02da588e2
+tracehash 1124bcdc3bfcb552
+tracehash 0cae2a645555cc2f
+tracehash a45f545817c79e6c
+tracehash 9524a8cdce4c7059
+tracehash beb47e31375d8ca7
+tracehash 4412ee53b8ecca9d
+tracehash b36b0e597560ecc8
+tracehash 01283843dfe321da
+tracehash 69b2bec587e1c8bf
+tracehash 44fe245d64649bd7
+tracehash 74b1bb4ab5e90fe0
+tracehash 797635a6e400ea25
+tracehash 29d25f42f04a7fe3
+tracehash 399a5a5f9bfc336d
+tracehash a27575e046c249ba
+tracehash 1e2886eeaf12fbbe
+tracehash 3afafb028acfe4cd
+tracehash b159e86abc2e86b7
+tracehash 9d012cbf05836177
+tracehash b2c739556d36de11
+tracehash 074e51a6286cc5ea
+tracehash 576a22553cefc255
+tracehash c0c59a4a16b16fed
+tracehash e4b686b6f8dfa844
+tracehash 6a767a89303fda7f
+tracehash c4cfeebed83ee2a6
+tracehash 6fa176da52487f1e
+tracehash fd16d255030b9cfa
+tracehash 130107b8517cefc5
+tracehash 99a3f38e53432fc7
+tracehash 0abfcf640b23304a
+tracehash 4707c1e67948db0b
+tracehash bc168ec03ad01657
+tracehash f19a84bc79898dd7
+tracehash db42c0a544c924f8
+tracehash 11437d4cc1b9abaf
+tracehash 231ffb8bcb56fea0
+tracehash 6a825cdc3e6881c5
+tracehash e06f051b90f3c28f
+tracehash 104b2b3149783382
+tracehash 647fccbedbf4b053
+tracehash 1b1e31d24c30e5f6
+tracehash a4f3760e8b676379
+tracehash fd42fa22d9793fa0
+tracehash 71283e1d3d9b5c04
+tracehash 04445acf54b1f9bd
+tracehash b207544c85bc78c3
+tracehash 6bdfb429de71f193
+tracehash e65059d9762dff3e
+tracehash e318ab57f1bd6eef
+tracehash 977bdb043a025e9d
+tracehash b024bf15625f4b8c
+tracehash 7322f12078c8dfa4
+tracehash c1ac47e492543e39
+tracehash 51ef4108aafc0547
+tracehash 145c46d94c3d15b4
+tracehash 1bd16aae75a3cee1
+tracehash b58c3e5acc7e17e0
+tracehash 276d4f6a5fc6223e
+tracehash 9522f3e40584b0a6
+tracehash 57fa5fc50448e4ea
+tracehash 77958e328889622f
+tracehash e665480916c98224
+tracehash 5bfd7fe3b59b1a46
+tracehash f79a422a44839a0d
+tracehash e6846c899bd5db4b
+tracehash 33d9872eabeff4c0
+tracehash 17f77ce1e44d4850
+tracehash 692d5ce9e7daeaeb
+tracehash d37a08f6a3ff3da7
+tracehash b98ebd80f69cd469
+tracehash 9b96426ae3a75133
+tracehash 6133b6b523de63cc
+tracehash 824939b7186dd1e5
+tracehash e9dfbf542f3adf1b
+tracehash 1e138b4daf612188
+tracehash d6607e031e193b8f
+tracehash a6db01a364706194
+tracehash 1c93efe5636b2745
+tracehash d610c7adaa01ecad
+tracehash abecce08a66fc5af
+tracehash b9b853b64883ddef
+tracehash 42581d7c122ffb11
+tracehash 3b7c2a197f0c87d0
+tracehash dd08257690433626
+tracehash 9c350c119c4a3141
+tracehash 02cb92ebdcb9b9d4
+tracehash 09ffedc3bf9d4055
+tracehash 4a690739568fd018
+tracehash 45e8a1d5dc82dad4
+tracehash 945d1a6dd0dc6be7
+tracehash e4ae78cd29bc4dd8
+tracehash bc5481571946951f
+tracehash 6f42725cd3752484
+tracehash e6245807fe2406c3
+tracehash 72be74d7b01b13b0
+tracehash d4303189dba00380
+tracehash 8e9157e99b9a2b4d
+tracehash b071f87be8b3eb8d
+tracehash 9d38d2049b69c4f5
+tracehash f2208e4265e2442e
+tracehash f7ee470f8a3395ca
+tracehash a89e127bff634f5e
+tracehash cf2d0015a85dce1e
+tracehash 16bbbf9e65b12d04
+tracehash 1f58aabb438e377c
+tracehash 860b03ef7aa08c88
+tracehash 7587891ee367bec8
+tracehash f1e91372e56c2167
+tracehash 1640e3af28b68c94
+tracehash c23602c99a5b22b7
+tracehash 8de6315049779d4b
+tracehash 499dfe45621f8709
+tracehash 79d8a550cde4b02d
+tracehash ec540e1134227a98
+tracehash 6e2f2ecf9e8638dc
+tracehash c9d3a09b099294d0
+tracehash d11d944002523c41
+tracehash 1ca7573b9a23edc3
+tracehash 2faaa9430596471d
+tracehash 255f047bbd461fa8
+tracehash a8fa0d34f3cf6724
+tracehash f76b42e17c20c9a5
+tracehash bcdd8b5700023083
+tracehash fb127bae3caa3fec
+tracehash 5cc08433009a1214
+tracehash e813ee5fa78ef575
+tracehash a48cb30cb59a9d7d
+tracehash 0894be3e23feec02
+tracehash 3ca5de4256d861ad
+tracehash 2946c15085e335de
+tracehash 676803554afaa9cb
+tracehash 42eaf8dc47777717
+tracehash 22cd798f0ab2d8d6
+tracehash 97e67999b3fd82cc
+tracehash 60c3005a30c7a61e
+tracehash 2818992f8289922a
+tracehash 24cd4107171bcc8d
+tracehash a2f4b6a3a6c6bc45
+tracehash 8f41b87163a6ff86
+tracehash 4e53bd447885b11a
+tracehash 499d0f5ffffc7947
+tracehash 27d05a23db0b107a
+tracehash f80508f5c1cdef1f
+tracehash 7401bfed8076d0a4
+tracehash a03a8d7ab54bb71b
+tracehash 16feb11cf1b92eba
+tracehash a3b35082f34b9f0e
+tracehash e3afad384825bcb5
+tracehash 1d51a5ae13d8f2a9
+tracehash e150be2756c7ef4d
+tracehash 53a7699914a6595b
+tracehash 3ffcf2569f2d87c8
+tracehash 28c3071527a40443
+tracehash a7e34790cd439e6c
+tracehash 392f789e4df96dc8
+tracehash 2d40abd7919f9736
+tracehash 381e730586bf6cac
+tracehash 8eed4b98c307465c
+tracehash b28585f69b5e8815
+tracehash ba872e0bd7e089d3
+tracehash 20f8ac66b2ab378e
+tracehash 7af32473e4b642a0
+tracehash da8329d46d3d2537
+tracehash b0df9eea4183f7c0
+level 1 0.150509 0.254799
+level 2 0.031426 0.274447
+level 3 0.020102 0.186469
+level 4 0.012997 0.130007
+level 5 0.008565 0.093191
+level 6 0.005773 0.068680
+level 7 0.003993 0.051965
+level 8 0.002838 0.040259
+level 9 0.312748 0.036704
+level 10 0.315552 0.028196
+level 11 0.319096 0.011349
+level 12 0.317022 0.010844
+level 13 0.317522 0.022546
+level 14 0.318438 0.020727
+level 15 0.315687 0.005632
+level 16 0.319196 -0.001804
+level 17 0.316749 0.001142
+level 18 0.317749 0.004083
+level 19 0.317594 0.000087
+level 20 0.316898 -0.014561
+level 21 0.319439 -0.018215
+level 22 0.315754 -0.006867
+level 23 0.318969 0.002772
+level 24 0.316921 -0.000234
+level 25 0.318066 -0.012915
+level 26 0.318977 -0.012851
+level 27 0.316068 0.000767
+level 28 0.319242 0.006869
+level 29 0.315968 0.001537
+level 30 0.319084 -0.010882
+level 31 0.318014 -0.008637
+level 32 0.316952 0.007211
+level 33 0.319140 0.008934
+level 34 0.315897 -0.001285
+level 35 0.319416 -0.008876
+level 36 0.316699 -0.004586
+level 37 0.318140 0.007157
+level 38 0.318689 0.004588
+level 39 0.316417 -0.010455
+level 40 0.319628 -0.015710
+level 41 0.316184 -0.006909
+level 42 0.319049 0.003732
+level 43 0.125700 -0.004090
+level 44 0.000749 -0.005295
+level 45 0.000988 -0.003494
+level 46 0.000580 -0.002016
+level 47 0.000454 -0.001406
+level 48 0.000434 -0.000792
+level 49 0.000406 -0.000421
+level 50 0.000409 0.000189
+level 51 0.000353 0.000269
+level 52 0.000396 0.000590
+level 53 0.000417 0.000753
+level 54 0.000470 0.000821
+level 55 0.000626 0.000608
+level 56 0.000289 0.001727
+level 57 0.000507 0.001650
+level 58 0.000384 0.001240
+level 59 0.009911 0.016387
+level 60 0.004335 0.009970
+level 61 0.003439 0.004743
+level 62 0.003071 0.001505
+level 63 0.235914 -0.299105
+level 64 0.229864 -0.111476
+level 65 0.272574 -0.063046
+level 66 0.227401 0.034307
+level 67 0.272770 -0.032078
+level 68 0.319121 0.154147
+level 69 0.303542 -0.004443
+level 70 0.268689 0.025823
+level 71 0.351484 0.088140
+level 72 0.355694 0.041480
+level 73 0.314639 -0.004860
+level 74 0.286525 0.046604
+level 75 0.332855 0.044204
+level 76 0.366278 -0.010495
+level 77 0.315730 0.023010
+level 78 0.299446 0.109277
+level 79 0.335634 0.008456
+level 80 0.329440 -0.004953
+level 81 0.328569 -0.001766
+level 82 0.333665 -0.004180
+level 83 0.294649 0.030328
+level 84 0.311390 -0.058285
+level 85 0.298214 0.051557
+level 86 0.306867 0.035920
+level 87 0.299545 0.005675
+level 88 0.309459 0.007221
+level 89 0.268535 -0.036201
+level 90 0.334683 0.010116
+level 91 0.270440 0.006320
+level 92 0.273085 -0.069995
+level 93 0.286452 0.091209
+level 94 0.277685 -0.018476
+level 95 0.302812 0.032456
+level 96 0.283746 -0.028800
+level 97 0.301924 -0.003024
+level 98 0.317057 0.038149
+level 99 0.278892 -0.055318
+level 100 0.298550 -0.042396
+level 101 0.291178 0.035464
+level 102 0.269092 0.009099
+level 103 0.258048 0.006026
+level 104 0.251017 -0.038997
+level 105 0.287324 0.021629
+level 106 0.240318 -0.032752
+level 107 0.260644 0.046444
+level 108 0.292967 0.013472
+level 109 0.264010 -0.015482
+level 110 0.253670 0.013847
+level 111 0.271141 0.003699
+level 112 0.245850 -0.006536
+level 113 0.227384 -0.002777
+level 114 0.241877 -0.027798
+level 115 0.244808 0.015201
+level 116 0.250439 -0.008878
+level 117 0.263816 0.015761
+level 118 0.226936 0.017331
+level 119 0.207243 0.011125
+level 120 0.245245 0.025754
+level 121 0.229541 -0.063268
+level 122 0.260398 -0.011036
+level 123 0.241571 0.011375
+level 124 0.221613 0.034411
+level 125 0.240093 -0.029682
+level 126 0.224178 -0.027215
+level 127 0.233248 0.031756
+level 128 0.236369 0.012541
+level 129 0.217799 0.007375
+level 130 0.247634 0.004271
+level 131 0.231850 -0.002567
+level 132 0.228760 -0.018413
+level 133 0.094444 0.064741
+level 134 0.006004 0.047226
+level 135 0.004837 0.028464
+level 136 0.003659 0.013808
+level 137 0.002617 0.003034
+level 138 0.001759 -0.004415
+level 139 0.001119 -0.009255
+level 140 0.000657 -0.012109
+level 141 0.000375 -0.013511
+level 142 0.000289 -0.013896
+level 143 0.000330 -0.013598
+level 144 0.000386 -0.012869
+level 145 0.000421 -0.011889
+level 146 0.000437 -0.010788
+level 147 0.000438 -0.009653
+level 148 0.000428 -0.008542
+level 149 0.000414 -0.007491
+level 150 0.000397 -0.006520
+level 151 0.000379 -0.005641
+level 152 0.000363 -0.004855
+level 153 0.051232 0.063071
+level 154 0.008395 -0.002015
+level 155 0.002771 -0.020241
+level 156 0.000371 -0.024475
+level 157 0.001150 -0.022327
+level 158 0.001453 -0.017814
+level 159 0.003069 -0.017370
+level 160 0.001709 -0.009782
+level 161 0.001229 -0.004860
+level 162 0.000868 -0.001467
+level 163 0.000620 0.000814
+level 164 0.000460 0.002257
+level 165 0.000374 0.003097
+level 166 0.000340 0.003513
+level 167 0.000327 0.003639
+level 168 0.000335 0.003580
+level 169 0.000339 0.003402
+level 170 0.000343 0.003157
+level 171 0.000345 0.002880
+level 172 0.000345 0.002593
+level 173 0.000345 0.002313
+level 174 0.000344 0.002049
+level 175 0.000344 0.001805
+level 176 0.000343 0.001584
+level 177 0.000342 0.001387
+level 178 0.000342 0.001212
+level 179 0.000342 0.001060
+level 180 0.000342 0.000927
+level 181 0.000341 0.000811
+level 182 0.000342 0.000713
+level 183 0.124352 -0.042833
+level 184 0.203048 0.014858
+level 185 0.201993 0.043201
+level 186 0.220432 0.009170
+level 187 0.218873 0.011693
+level 188 0.193347 0.003761
+level 189 0.227483 -0.018845
+level 190 0.221224 -0.004499
+level 191 0.192541 -0.001568
+level 192 0.205368 -0.015982
+level 193 0.201785 -0.005012
+level 194 0.192611 -0.014079
+level 195 0.158797 0.005789
+level 196 0.199812 0.024180
+level 197 0.182939 0.011521
+level 198 0.173360 0.000670
+level 199 0.192290 -0.013061
+level 200 0.183403 -0.006626
+level 201 0.165468 0.010902
+level 202 0.131217 -0.011432
+level 203 0.187742 0.015070
+level 204 0.145259 0.001145
+level 205 0.165269 -0.027592
+level 206 0.141578 0.023840
+level 207 0.162064 0.000305
+level 208 0.151117 0.000698
+level 209 0.159763 0.002711
+level 210 0.148065 0.000414
+level 211 0.144292 0.001782
+level 212 0.128523 -0.001957
+level 213 0.135437 -0.027561
+level 214 0.138219 0.006247
+level 215 0.122789 0.023977
+level 216 0.152857 -0.006051
+level 217 0.107691 0.006337
+level 218 0.130382 -0.010114
+level 219 0.124592 -0.021924
+level 220 0.136009 0.012705
+level 221 0.119748 0.012759
+level 222 0.120598 -0.004397
+level 223 0.110171 -0.004085
+level 224 0.113954 -0.009477
+level 225 0.113693 -0.014712
+level 226 0.109818 0.023573
+level 227 0.108268 0.010674
+level 228 0.114543 -0.013470
+level 229 0.123670 -0.009479
+level 230 0.108796 0.018092
+level 231 0.105964 0.007348
+level 232 0.098575 -0.001711
+level 233 0.094720 -0.006675
+level 234 0.100683 -0.012254
+level 235 0.090003 -0.000518
+level 236 0.088021 0.008659
+level 237 0.087627 0.013991
+level 238 0.081543 0.007017
+level 239 0.090904 -0.004910
+level 240 0.080292 -0.000104
+level 241 0.088062 -0.001338
+level 242 0.089350 -0.003232
+level 243 0.088405 0.002371
+level 244 0.069783 0.000433
+level 245 0.082317 0.011611
+level 246 0.084721 -0.004598
+level 247 0.082799 -0.017697
+level 248 0.078382 -0.002344
+level 249 0.072672 0.015845
+level 250 0.077595 -0.003817
+level 251 0.074420 -0.006989
+level 252 0.074542 -0.012478
+level 253 0.085332 0.012119
+level 254 0.121274 0.033406
+level 255 0.163392 0.021015
+level 256 0.185279 0.026202
+level 257 0.185055 0.022524
+level 258 0.170067 -0.000142
+level 259 0.183444 -0.017031
+level 260 0.176670 -0.018741
+level 261 0.178937 -0.013014
+level 262 0.176775 -0.012236
+level 263 0.173401 -0.021033
+level 264 0.175457 0.009031
+level 265 0.170672 -0.003376
+level 266 0.160297 0.011375
+level 267 0.169175 -0.010381
+level 268 0.166746 0.018778
+level 269 0.167824 -0.030532
+level 270 0.166077 -0.007155
+level 271 0.164156 -0.002999
+level 272 0.161255 0.020027
+level 273 0.158789 -0.034000
+level 274 0.150849 0.011462
+level 275 0.157194 -0.007680
+level 276 0.150020 -0.008869
+level 277 0.149855 0.018743
+level 278 0.142848 0.001735
+level 279 0.147030 -0.020164
+level 280 0.143078 -0.009168
+level 281 0.147041 0.014522
+level 282 0.141156 0.018799
+level 283 0.138529 -0.025614
+level 284 0.140110 -0.002161
+level 285 0.138068 0.017799
+level 286 0.133861 0.018471
+level 287 0.120911 0.019063
+level 288 0.142837 -0.027242
+level 289 0.132835 0.003413
+level 290 0.132569 -0.015418
+level 291 0.130553 -0.009596
+level 292 0.128292 -0.009070
+level 293 0.124671 0.008073
+level 294 0.126685 0.017193
+level 295 0.117302 0.000694
+level 296 0.126960 -0.009164
+level 297 0.121148 -0.014174
+level 298 0.125039 0.009338
+level 299 0.120734 0.003980
+level 300 0.120033 0.003410
+level 301 0.116608 0.017856
+level 302 0.119575 -0.015397
+level 303 0.110824 -0.013611
+level 304 0.117839 -0.000021
+level 305 0.116503 0.009275
+level 306 0.110657 -0.008677
+level 307 0.113500 0.008955
+level 308 0.107056 0.012257
+level 309 0.110042 0.009040
+level 310 0.105019 -0.032070
+level 311 0.108157 0.020869
+level 312 0.107550 -0.007956
+level 313 0.103839 0.017416
+level 314 0.104813 -0.007047
+level 315 0.104357 0.002590
+level 316 0.104709 -0.002815
+level 317 0.098014 0.008976
+level 318 0.098684 -0.023571
+level 319 0.097758 0.013742
+level 320 0.101667 -0.001758
+level 321 0.098049 -0.002455
+level 322 0.090856 0.011290
+level 323 0.095589 -0.016525
+level 324 0.091412 0.018877
+level 325 0.091889 -0.024637
+level 326 0.090048 0.023786
+level 327 0.093698 -0.007629
+level 328 0.089822 -0.001646
+level 329 0.088156 -0.009884
+level 330 0.086753 -0.002568
+level 331 0.085536 0.012408
+level 332 0.080502 0.000735
+level 333 0.042673 0.037483
+level 334 0.023115 0.017750
+level 335 0.015452 0.006447
+level 336 0.010634 -0.001400
+level 337 0.007388 -0.005060
+level 338 0.004977 -0.006154
+level 339 0.003494 -0.006752
+level 340 0.002401 -0.006392
+level 341 0.001661 -0.005759
+level 342 0.001201 -0.005195
+level 343 0.000832 -0.004469
+level 344 0.000622 -0.003836
+level 345 0.000482 -0.003295
+level 346 0.000374 -0.002777
+level 347 0.000487 -0.002428
+level 348 0.010271 -0.004383
+level 349 0.136285 -0.021028
+level 350 0.262246 -0.008025
+level 351 0.328275 0.000055
+level 352 0.353991 0.021435
+level 353 0.375005 -0.003248
+level 354 0.378944 0.004138
+level 355 0.379235 0.012479
+level 356 0.390714 -0.013048
+level 357 0.382195 0.006738
+level 358 0.382967 0.003633
+level 359 0.392344 -0.014968
+level 360 0.381749 0.011833
+level 361 0.384902 -0.003563
+level 362 0.389544 -0.010923
+level 363 0.381498 0.013535
+level 364 0.385909 -0.009060
+level 365 0.383183 -0.004271
+level 366 0.375190 0.010643
+level 367 0.377482 -0.010793
+level 368 0.363555 0.003370
+level 369 0.351164 0.005552
+level 370 0.343214 -0.009472
+level 371 0.316628 0.009528
+level 372 0.258451 0.009944
+level 373 0.179756 0.001311
+level 374 0.121563 0.002848
+level 375 0.084246 -0.005898
+level 376 0.057817 -0.004594
+level 377 0.039474 -0.002533
+level 378 0.027522 -0.003568
+level 379 0.018602 -0.001552
+level 380 0.012819 -0.000820
+level 381 0.008921 -0.000658
+level 382 0.006047 0.000155
+level 383 0.004168 0.000287
+level 384 0.002888 0.000429
+level 385 0.001991 0.000618
+level 386 0.001383 0.000579
+level 387 0.000969 0.000613
+level 388 0.000696 0.000609
+level 389 0.000514 0.000544
+level 390 0.000403 0.000523
+level 391 0.000337 0.000481
+level 392 0.003241 -0.000552
+level 393 0.060474 -0.014491
+level 394 0.208426 -0.010915
+level 395 0.296676 -0.008592
+level 396 0.345851 0.015451
+level 397 0.365400 0.017517
+level 398 0.374262 -0.005681
+level 399 0.383762 0.011626
+level 400 0.382716 0.005927
+level 401 0.383830 -0.006848
+level 402 0.387926 0.007485
+level 403 0.385401 -0.003145
+level 404 0.384319 -0.001994
+level 405 0.388120 0.006451
+level 406 0.386958 -0.010397
+level 407 0.382471 0.005015
+level 408 0.386759 0.006298
+level 409 0.384886 -0.015719
+level 410 0.377000 0.011261
+level 411 0.377905 0.006319
+level 412 0.369907 -0.016964
+level 413 0.357434 0.013868
+level 414 0.348107 0.005952
+level 415 0.329709 -0.015328
+level 416 0.298706 0.016263
+level 417 0.217510 0.008641
+level 418 0.149079 -0.007415
+level 419 0.102054 0.000016
+level 420 0.070674 -0.005438
+level 421 0.048585 -0.006431
+level 422 0.033134 -0.002381
+level 423 0.005296 -0.001111
+level 424 0.000544 -0.003599
+level 425 0.000530 -0.001890
+level 426 0.000390 -0.000600
+level 427 0.000307 0.000150
+level 428 0.000275 0.000538
+level 429 0.000266 0.000710
+level 430 0.000271 0.000759
+level 431 0.000264 0.000743
+level 432 0.000265 0.000696
+level 433 0.000265 0.000632
+level 434 0.000265 0.000566
+level 435 0.000265 0.000502
+level 436 0.000265 0.000443
+level 437 0.000265 0.000390
+level 438 0.000264 0.000341
+level 439 0.000263 0.000302
+level 440 0.000264 0.000266
+level 441 0.000264 0.000235
+level 442 0.000265 0.000208
+level 443 0.000267 0.000188
+level 444 0.000259 0.000168
+level 445 0.000269 0.000149
+level 446 0.000259 0.000137
+level 447 0.000270 0.000127
+level 448 0.000262 0.000110
+level 449 0.000259 0.000107
+level 450 0.000262 0.000104
+level 451 0.000275 0.000092
+level 452 0.000265 0.000082
+level 453 0.434556 -0.008767
+level 454 0.465075 0.018602
+level 455 0.420302 0.017182
+level 456 0.403772 0.011803
+level 457 0.415962 0.000150
+level 458 0.453279 0.001019
+level 459 0.454689 -0.000729
+level 460 0.439644 -0.011989
+level 461 0.365656 0.007899
+level 462 0.341875 0.005023
+level 463 0.320662 0.051314
+level 464 0.366425 0.054307
+level 465 0.352238 -0.005477
+level 466 0.332738 0.019115
+level 467 0.345594 -0.024539
+level 468 0.327649 0.014725
+level 469 0.345411 -0.015492
+level 470 0.347189 0.008334
+level 471 0.364575 -0.018901
+level 472 0.368161 0.045870
+level 473 0.376953 -0.023084
+level 474 0.346211 -0.057557
+level 475 0.349048 0.002748
+level 476 0.354328 0.012675
+level 477 0.351982 -0.016057
+level 478 0.348939 -0.016810
+level 479 0.349659 -0.056497
+level 480 0.354348 0.000008
+level 481 0.360826 -0.013649
+level 482 0.351312 0.006303
+level 483 0.373337 0.025005
+level 484 0.415741 -0.025869
+level 485 0.518959 -0.019289
+level 486 0.501325 0.043659
+level 487 0.499820 -0.007417
+level 488 0.495733 -0.029589
+level 489 0.457396 -0.046720
+level 490 0.481282 -0.016224
+level 491 0.521098 -0.002448
+level 492 0.471421 -0.026147
+level 493 0.416110 -0.045537
+level 494 0.499083 0.018222
+level 495 0.500865 -0.014301
+level 496 0.506907 -0.023244
+level 497 0.500088 -0.048568
+level 498 0.448502 -0.010428
+level 499 0.429270 -0.042645
+level 500 0.501023 0.017750
+level 501 0.520462 0.009908
+level 502 0.461999 -0.035598
+level 503 0.408283 -0.050333
+level 504 0.394091 -0.000409
+level 505 0.414797 0.002068
+level 506 0.426595 -0.000187
+level 507 0.363087 -0.048789
+level 508 0.350057 -0.004168
+level 509 0.325921 -0.004002
+level 510 0.336237 0.007233
+level 511 0.329901 0.008507
+level 512 0.339792 -0.017749
+level 513 0.342918 -0.037919
+level 514 0.328878 0.008752
+level 515 0.331412 0.028547
+level 516 0.325653 0.015207
+level 517 0.331956 -0.009379
+level 518 0.332613 -0.026603
+level 519 0.327661 0.010728
+level 520 0.326362 0.001922
+level 521 0.322967 -0.000350
+level 522 0.333843 -0.005508
+level 523 0.092350 0.051743
+level 524 0.005105 0.017985
+level 525 0.002744 0.004767
+level 526 0.001381 -0.002132
+level 527 0.000647 -0.005415
+level 528 0.000297 -0.006692
+level 529 0.000244 -0.006874
+level 530 0.000285 -0.006497
+level 531 0.000311 -0.005867
+level 532 0.000317 -0.005153
+level 533 0.000311 -0.004445
+level 534 0.000300 -0.003786
+level 535 0.000287 -0.003197
+level 536 0.000264 -0.002695
+level 537 0.000268 -0.002264
+level 538 0.000261 -0.001881
+level 539 0.000256 -0.001556
+level 540 0.000253 -0.001280
+level 541 0.000250 -0.001047
+level 542 0.000248 -0.000850
+level 543 0.000247 -0.000683
+level 544 0.000246 -0.000544
+level 545 0.000246 -0.000426
+level 546 0.000245 -0.000326
+level 547 0.000245 -0.000243
+level 548 0.000245 -0.000173
+level 549 0.000245 -0.000112
+level 550 0.000246 -0.000064
+level 551 0.000246 -0.000020
+level 552 0.000246 0.000014
+level 553 0.000247 0.000043
+level 554 0.000247 0.000064
+level 555 0.000244 0.000092
+level 556 0.000250 0.000104
+level 557 0.000244 0.000122
+level 558 0.000248 0.000125
+level 559 0.000252 0.000145
+level 560 0.000244 0.000153
+segment 0 1 8 0.049445 46.198 1.4733e0,2.1544e0,3.2425e0,3.7300e0,1.2915e0,3.9530e-1,8.8867e-1,9.9491e-1,2.1282e-1,2.8017e-1,3.8595e-1,7.0930e-2,1.3361e-1,1.2864e-1,3.3448e-2,8.4706e-2,1.7932e-2,4.5437e-2,1.1919e-2,2.1344e-2,1.1330e-2,7.1328e-3,8.9475e-3,5.0447e-3,2.9719e-3,2.6428e-3,2.1946e-3,1.6488e-3,1.2818e-3,8.1150e-4,6.7348e-4,5.3065e-4,4.2872e-4,2.4134e-4,2.0693e-4,1.6379e-4,1.1461e-4,8.0019e-5,7.1160e-5,4.8784e-5,3.7301e-5,2.8729e-5,1.9582e-5,1.3714e-5,1.2655e-5,9.3759e-6,7.8294e-6,6.1408e-6,5.6462e-6,4.2424e-6,6.9589e-6,8.8173e-6,9.9005e-6,9.1026e-6,9.0689e-6,1.3497e-5,8.1253e-6,1.6271e-6,3.1931e-6,7.6824e-6,2.6483e-5,2.6723e-5,1.9470e-5,7.5880e-6,7.7780e-6,3.6927e-5,2.5098e-5,1.1302e-5,2.0238e-5,1.0393e-5,1.3843e-5,4.1285e-5,4.1883e-5,4.4467e-5,1.2650e-5,3.0230e-5,5.0116e-5,2.3850e-5,4.0439e-5,3.9301e-5,5.0203e-5,4.9178e-5,4.4503e-5,4.9498e-5,4.5056e-5,6.6324e-5,7.2005e-5,5.1368e-5,5.8441e-5,8.3797e-5,7.5911e-5,7.0141e-5,8.5566e-5,9.5028e-5,7.5980e-5,8.9521e-5,1.0066e-4,9.7182e-5,1.1736e-4,1.2270e-4 0.0000e0,0.0000e0,0.0000e0,0.0000e0,0.0000e0,0.0000e0,0.0000e0,0.0000e0
+segment 1 9 42 0.317890 497.514 5.2940e1,6.8877e0,6.8803e-1,8.8083e-1,4.0215e-1,4.7379e-1,1.3819e1,5.7818e1,1.3425e0,3.5838e-1,5.8318e-1,1.2277e1,1.9120e1,1.2592e0,7.1573e-1,2.5014e0,2.1771e0,8.1899e-1,2.1668e0,4.0239e0,9.7124e-1,3.3330e1,1.2695e0,3.3581e1,3.5598e1,3.7098e1,4.3137e1,5.0367e1,3.7979e0,1.7134e0,5.4997e2,3.6785e2,2.9417e3,4.3857e2,1.0997e2,8.6837e0,8.2391e0,2.1546e1,6.0574e1,6.1277e1,3.5182e1,5.4023e0,5.4240e2,2.9550e7,6.2261e2,2.9247e1,8.1157e1,5.8946e1,2.3583e1,3.3473e2,2.3124e3,5.2591e1,1.0033e2,2.9164e1,2.0184e2,1.5005e4,2.1790e2,3.2551e1,8.6551e1,1.5236e3,5.7494e1,5.8399e1,8.4721e5,4.8759e1,5.4658e1,5.6111e2,4.1341e1,2.3742e3,3.4827e1,2.6943e2,2.2958e1,4.6564e4,2.5057e1,8.0531e1,3.3063e2,2.7569e1,4.5960e1,3.9923e3,2.9657e1,8.5715e1,1.9856e1,5.9272e2,1.1508e1,2.5640e1,1.1608e1,1.1976e2,1.4553e1,5.8730e0,3.0102e1,7.8070e0,1.3134e1,3.8981e0,5.8293e0,2.5852e0,3.8105e0,1.7193e0,2.4458e0,2.7491e0,1.3577e0,1.6109e0 1.9801e0,1.0563e0,4.8661e1,3.0798e5,2.0411e2,9.3598e3,5.4406e1,2.1666e0
+segment 2 43 62 0.005398 40.976 7.4374e0,7.9127e0,3.3621e0,5.3341e0,5.8756e0,9.4396e0,5.8490e0,6.9493e0,2.6399e0,7.2808e0,3.9386e0,4.5718e0,3.2561e0,6.6897e0,5.4867e0,4.9113e0,5.3237e0,4.4559e0,3.4015e0,4.6067e0,3.9016e0,4.8999e0,3.4382e0,4.5618e0,3.4135e0,3.1321e0,3.7687e0,3.4017e0,2.6384e0,2.4275e0,3.1747e0,2.5283e0,2.2279e0,2.0477e0,2.2965e0,1.8776e0,2.0417e0,1.5812e0,1.8073e0,1.5646e0,1.2491e0,1.4472e0,1.2197e0,9.6915e-1,1.2025e0,9.2856e-1,8.9043e-1,8.5400e-1,8.1088e-1,6.6674e-1,6.6003e-1,6.2541e-1,5.6194e-1,6.1474e-1,4.8236e-1,5.5350e-1,4.7216e-1,4.9677e-1,5.2742e-1,6.5565e-1,4.6941e-1,6.9536e-1,5.9187e-1,6.2451e-1,6.2651e-1,5.9939e-1,5.7994e-1,5.8620e-1,6.0587e-1,4.6851e-1,5.7492e-1,5.9012e-1,6.8680e-1,1.1345e0,2.6257e1,1.6794e0,5.7761e-1,3.3622e-1,5.5128e-1,9.6795e-1,4.1095e-1,5.9113e-1,2.7884e-1,2.9682e-1,5.6900e-1,2.5319e-1,3.8365e-1,2.5398e-1,2.7910e-1,3.9401e-1,2.4896e-1,2.4736e-1,1.9018e-1,2.4769e-1,2.9398e-1,1.0313e-1,1.7936e-1,1.3931e-1,1.5924e-1,1.2268e-1 5.7336e0,3.3773e0,1.9603e0,9.8070e-1,3.4059e-1,1.9640e-1,1.1112e0,7.0318e-2
+segment 3 63 92 0.312669 134.627 2.0126e4,6.3256e4,2.3113e4,1.1663e4,1.2757e5,7.1155e4,8.0554e4,4.3242e4,5.6777e5,3.6675e5,6.2154e4,4.7989e5,1.9811e5,1.9051e5,1.2840e5,2.3358e5,5.5008e5,5.3765e5,8.5523e5,1.8624e6,5.6924e6,5.7840e6,1.7430e6,6.6177e5,9.0943e5,5.3157e5,4.3052e5,1.8300e5,1.5677e5,2.3615e5,2.9460e5,1.9498e5,9.0656e5,1.0854e6,3.9006e5,5.3817e5,1.9631e5,1.6671e5,1.0591e5,9.9265e4,1.1125e5,9.7700e4,3.9490e4,8.0459e4,4.7011e4,3.9173e4,4.9230e4,4.0409e4,3.6753e4,2.6115e4,3.3492e4,1.9142e4,2.2414e4,1.4031e4,1.1135e4,1.1776e4,8.3646e3,3.6267e3,5.7488e3,6.6834e3,4.0792e3,3.2189e3,2.7081e3,1.3686e3,1.1478e3,2.7372e3,2.3511e4,9.7939e3,1.1363e4,1.7343e4,3.1888e3,6.5841e2,3.0524e2,3.0034e2,2.4325e2,1.7632e2,1.4469e2,1.4062e2,1.5511e3,9.9878e2,5.8626e2,6.6957e2,8.3884e1,3.6342e1,2.4250e1,2.6865e1,1.7529e1,2.2530e1,6.1355e1,2.2978e1,8.2772e1,6.1532e1,7.1637e1,9.7393e1,7.5296e1,2.7895e1,1.5583e1,1.0273e1,4.2533e0,8.7218e0 2.0621e4,2.0761e5,6.2617e4,1.6967e4,2.2610e3,1.1145e3,7.2391e1,8.4384e0
+segment 4 93 132 0.258456 127.573 2.8276e4,3.3905e4,3.3728e4,1.1431e5,3.5431e4,7.1850e3,1.7973e4,1.6055e5,2.5283e5,5.9040e4,2.9023e5,4.8986e4,8.0028e4,7.3890e5,4.6219e5,3.4847e5,1.1178e6,5.8393e5,1.6082e6,2.7966e6,5.6487e6,1.6358e6,2.9491e6,3.5211e5,2.1235e5,2.1242e5,1.7397e5,2.1357e5,4.3724e5,1.3772e5,1.4746e5,1.9237e5,1.8595e5,3.4012e5,2.2049e5,1.1014e5,9.9846e4,6.3894e4,6.1771e4,2.6032e4,6.2505e4,2.2531e4,2.9555e4,3.7838e4,3.9487e4,4.3978e4,4.6386e4,1.6321e4,1.4775e4,2.9382e4,8.8719e3,1.3748e4,7.8791e3,1.2030e4,6.8558e3,5.6537e3,5.1621e3,4.8892e3,3.3917e3,3.0104e3,1.8792e3,1.7775e3,9.7340e2,8.9643e2,9.6928e2,1.4820e3,1.1593e4,4.7975e3,5.9412e3,9.4515e3,1.5120e3,1.6142e2,1.3259e2,1.0698e2,8.6591e1,5.8582e1,4.7809e1,5.7415e1,8.4012e2,5.4050e2,2.9896e2,3.5400e2,4.5637e1,8.6742e0,8.5970e0,9.2236e0,6.0786e0,1.1557e1,3.5456e1,1.0239e1,4.6859e1,3.7894e1,4.1200e1,5.3299e1,3.9337e1,1.3496e1,8.4424e0,5.5509e0,2.4357e0,5.0422e0 9.6703e3,1.6802e5,2.3311e4,5.6217e3,9.4100e2,5.7362e2,3.4944e1,4.4932e0
+segment 5 133 152 0.011016 37.552 3.2112e-3,3.0939e-3,1.7737e-3,1.6632e-3,1.0244e-3,7.3826e-4,4.1722e-4,4.4904e-4,4.1757e-4,2.6823e-4,1.4355e-4,9.8832e-5,1.1528e-4,1.1079e-4,3.4118e-5,3.6058e-5,4.9787e-5,2.0733e-5,1.9158e-5,2.0902e-5,8.0894e-6,1.2200e-5,1.3419e-5,7.0314e-6,8.4037e-6,6.4802e-6,9.9554e-6,5.4972e-6,6.3872e-6,6.9936e-6,2.8519e-6,3.7813e-6,1.5001e-6,4.6418e-6,5.0716e-6,2.2504e-6,4.0098e-6,2.9736e-6,2.8820e-6,4.8158e-6,1.1926e-5,7.8445e-6,5.4102e-6,1.0473e-5,9.4609e-6,7.4492e-6,1.7029e-6,6.5474e-6,1.1475e-5,1.0145e-5,4.9616e-6,2.2645e-5,9.4006e-6,1.3545e-5,1.0729e-5,2.2139e-5,1.8169e-5,1.5500e-5,1.1855e-5,2.8282e-5,2.1725e-5,2.2055e-5,1.3062e-5,2.0480e-5,1.7650e-5,1.5122e-5,2.1511e-5,2.1248e-5,2.2405e-5,2.3658e-5,1.5792e-5,2.9233e-5,2.9246e-5,2.0107e-5,3.5576e-5,3.5596e-5,3.4349e-5,8.2974e-5,7.9171e-5,9.3876e-5,9.3044e-5,1.5511e-4,8.5935e-5,8.3847e-5,1.2949e-4,1.4674e-4,2.3896e-4,1.6971e-4,1.7345e-4,1.9164e-4,1.9690e-4,3.2608e-4,2.9474e-4,4.4093e-4,6.7552e-4,1.8748e-3,7.2067e-4,1.8818e-4,1.7452e-4,1.4917e-4 1.2303e-1,9.7666e-4,2.6630e-5,2.4990e-6,4.0032e-6,5.9565e-6,1.6133e-5,8.1150e-5
+segment 6 153 182 0.008970 41.103 3.2026e-1,3.8055e-1,2.5164e-1,3.0662e-1,2.9021e-1,3.3819e-1,2.4858e-1,2.7894e-1,2.5120e-1,2.7222e-1,2.4327e-1,2.2054e-1,1.9878e-1,2.0200e-1,1.7815e-1,1.8293e-1,1.5833e-1,1.5264e-1,1.3283e-1,1.2675e-1,1.0771e-1,1.0069e-1,9.2533e-2,7.8680e-2,6.9965e-2,6.4431e-2,5.2468e-2,5.0529e-2,4.1239e-2,3.6045e-2,3.3245e-2,2.6895e-2,2.3863e-2,2.0924e-2,1.7374e-2,1.4842e-2,1.3033e-2,1.1542e-2,9.4518e-3,8.2356e-3,6.9654e-3,6.0498e-3,5.1639e-3,4.8476e-3,4.1169e-3,5.2270e-3,2.6328e-3,2.0609e-3,1.6962e-3,1.4767e-3,1.2246e-3,1.0142e-3,8.5142e-4,7.6541e-4,6.5420e-4,5.5472e-4,5.6756e-4,7.9384e-4,3.9635e-4,2.1821e-4,1.8852e-4,1.8539e-4,1.6341e-4,1.5498e-4,2.8462e-4,1.2301e-4,9.0269e-5,7.4335e-5,7.0184e-5,1.3588e-4,7.4658e-5,6.2629e-5,6.4625e-5,1.0657e-4,5.3999e-5,5.5054e-5,8.0241e-5,6.3295e-5,5.9533e-5,7.5748e-5,6.3053e-5,7.0098e-5,6.1900e-5,7.4706e-5,5.7305e-5,6.5437e-5,6.6679e-5,5.6358e-5,6.3305e-5,5.7444e-5,6.0143e-5,6.4291e-5,7.4449e-5,6.9852e-5,7.2741e-5,8.2326e-5,9.2451e-5,1.0183e-4,9.5241e-5,1.1297e-4 3.8216e-1,1.5798e-1,3.9439e-2,7.1174e-3,7.9151e-4,6.7523e-5,1.2217e-5,1.6995e-5
+segment 7 183 212 0.182882 125.330 1.7167e4,1.0278e4,3.8701e3,2.6005e3,9.1350e3,2.5652e3,1.0279e4,1.8038e4,5.2154e3,2.2283e4,6.3413e3,1.7858e4,3.7795e4,1.4881e5,5.5044e4,2.1582e5,9.9025e4,4.1094e5,4.7619e5,1.4434e6,4.2204e5,8.6504e4,1.0991e5,1.3243e5,1.4389e5,2.9326e5,1.0231e5,2.0192e5,4.1295e5,1.6185e5,5.5827e5,4.5127e5,3.4566e5,3.8701e5,3.9395e5,2.4045e5,2.0036e5,1.4537e5,1.0436e5,1.0307e5,3.3493e4,7.3656e4,3.5203e4,2.5286e4,3.9764e4,7.6663e4,5.2916e4,1.8036e4,1.9751e4,2.3437e4,1.5419e4,1.8835e4,8.3408e3,1.1971e4,7.9645e3,3.9339e3,2.0823e3,2.5785e3,3.1979e3,2.0821e3,1.5712e3,1.1136e3,6.1123e2,9.0943e2,4.7854e2,6.9998e2,8.2339e2,6.2572e2,5.1645e2,3.0961e2,1.6783e2,1.2919e2,1.6747e2,1.0037e2,7.1562e1,5.1086e1,4.6475e1,3.7038e1,4.7671e1,3.5246e1,2.2231e1,2.2504e1,1.1421e1,8.1815e0,5.3001e0,4.2796e0,3.1909e0,2.1845e0,2.5238e0,1.6442e0,1.9764e0,1.6190e0,1.7403e0,1.8976e0,1.6467e0,9.2114e-1,6.3954e-1,4.3017e-1,3.0256e-1,4.5552e-1 2.7309e3,4.1882e4,4.6233e4,1.2748e4,1.3473e3,1.0350e2,7.8622e0,3.8720e-1
+segment 8 213 252 0.103160 129.432 2.1751e3,4.4856e3,4.5322e3,2.7295e3,1.9010e3,7.8473e2,9.1442e2,5.8180e3,2.5953e4,2.4928e4,1.8304e4,3.5072e4,1.0712e4,3.8391e4,9.6262e3,2.8366e4,2.4482e4,1.0801e5,2.3067e5,1.8014e5,1.0835e6,2.1961e5,1.3562e5,5.6327e4,9.4646e4,7.0532e4,2.6464e4,9.2185e4,7.0319e4,3.4366e4,6.2369e4,7.1817e4,1.8919e5,1.4382e5,1.0594e5,3.4077e4,4.2025e4,5.3554e4,5.7956e4,2.7195e4,1.3536e4,9.3216e3,1.7178e4,2.2566e4,1.5387e4,1.9172e4,7.9014e3,8.6395e3,1.0581e4,7.0951e3,8.2260e3,8.2880e3,7.3656e3,8.0908e3,5.1630e3,5.7616e3,4.9338e3,4.0278e3,3.0194e3,2.4027e3,2.1510e3,2.0640e3,1.2405e3,1.1026e3,1.3169e3,7.1715e2,5.0970e2,5.1359e2,3.3244e2,2.0526e2,1.8600e2,9.8089e1,9.2637e1,5.6476e1,3.9679e1,3.2160e1,2.5585e1,1.5266e1,1.6581e1,1.0922e1,8.3044e0,8.9283e0,5.1663e0,4.5679e0,3.7059e0,2.0455e0,1.2723e0,7.8093e-1,5.9151e-1,6.0796e-1,5.8922e-1,6.8939e-1,6.6397e-1,6.6806e-1,5.3641e-1,3.6340e-1,2.8129e-1,1.7792e-1,9.5369e-2,9.2539e-2 1.0897e3,1.9065e4,9.1506e3,3.2846e3,6.8818e2,8.9719e1,3.4939e0,9.6699e-2
+segment 9 253 282 0.165822 126.179 6.1862e3,7.5851e3,9.2133e2,5.7793e3,6.3019e2,1.8809e3,1.4245e4,1.0253e4,1.5793e4,1.3489e4,4.4460e4,1.8740e5,1.7339e5,1.1323e5,1.5744e5,1.1865e5,3.8074e5,1.2031e6,8.5007e5,9.7056e5,1.4791e6,2.0729e5,2.3785e5,8.1178e4,2.1064e5,2.5082e5,3.5826e4,6.5579e4,2.7390e4,1.9596e4,2.8894e4,2.4133e4,3.0236e4,3.1065e4,2.7722e4,4.0927e4,4.1904e4,2.7725e4,1.5371e4,2.2238e4,2.6732e4,2.4391e4,1.1501e4,1.0338e4,3.4760e3,8.9322e3,4.2125e3,3.8923e3,2.8792e3,2.7990e3,1.3899e3,1.4447e3,1.2176e3,9.4262e2,7.9741e2,7.2102e2,4.7055e2,4.7147e2,6.2221e2,4.2920e2,3.4571e2,3.8211e2,2.4452e2,2.7934e2,1.9771e2,9.8285e1,1.3042e2,6.2356e1,6.1431e1,5.4473e1,4.7918e1,4.7760e1,3.7290e1,2.8634e1,2.0749e1,1.6738e1,1.2868e1,8.9727e0,1.0197e1,6.2950e0,3.9154e0,3.1748e0,2.7019e0,2.2951e0,1.6240e0,1.0655e0,8.7094e-1,6.4776e-1,4.4798e-1,3.1142e-1,2.0163e-1,1.4423e-1,8.7006e-2,5.4963e-2,3.7295e-2,2.7165e-2,3.0834e-2,4.2070e-2,1.2781e-1,8.0047e-2 3.4584e3,7.2579e4,8.6188e3,2.8612e3,1.9108e2,2.5371e1,2.0323e0,6.1179e-2
+segment 10 283 332 0.112560 129.838 4.0721e3,5.9134e3,7.1798e3,7.2325e3,3.4616e3,1.3474e4,2.5163e3,2.5345e4,3.8002e4,7.3072e4,3.5943e4,6.9966e4,8.0143e4,1.2499e5,2.4474e5,8.6271e4,4.1686e5,2.7228e5,2.8406e5,6.3212e5,1.5964e6,3.9969e5,2.5313e5,2.7424e5,2.0479e5,3.3099e4,2.6428e4,3.9866e4,1.2452e4,5.2840e4,1.1642e4,2.1570e4,3.7618e4,2.1962e4,2.1764e4,2.0880e4,2.1073e4,2.6698e4,3.1146e4,2.5871e4,1.8479e4,1.4681e4,1.1222e4,9.7118e3,8.8503e3,6.9121e3,6.4099e3,5.8468e3,3.7567e3,5.0433e3,1.9941e3,3.1536e3,2.2653e3,1.0315e3,2.0059e3,1.0082e3,7.6820e2,7.4970e2,6.9369e2,4.0248e2,3.5040e2,2.4330e2,1.7300e2,1.4591e2,8.8346e1,6.9411e1,5.2305e1,2.5740e1,2.5263e1,1.5355e1,9.9448e0,8.7818e0,6.5260e0,4.7948e0,3.5218e0,3.2801e0,2.2608e0,1.6983e0,1.0017e0,1.1261e0,1.0001e0,6.5381e-1,5.4232e-1,4.0527e-1,3.4792e-1,2.4871e-1,1.9506e-1,1.4345e-1,9.3478e-2,7.4116e-2,5.5940e-2,4.4059e-2,4.6322e-2,3.3159e-2,2.6948e-2,2.0727e-2,1.3109e-2,1.2097e-2,1.2196e-2,1.0332e-2 2.6754e3,3.2003e4,3.5421e3,1.2989e3,1.4948e2,7.3517e0,2.1850e-1,8.9308e-3
+segment 11 333 422 0.267857 567.026 1.6844e2,7.9641e1,3.8523e1,5.7072e1,4.5015e1,4.9026e1,3.3309e1,3.1240e1,3.3026e1,3.4430e1,5.3718e1,3.9868e2,4.4013e3,8.1772e1,2.1038e1,1.6186e1,9.6963e0,6.1259e0,3.9797e1,4.5993e3,3.1425e1,1.0607e1,1.5451e1,2.5974e2,1.6841e4,5.2225e1,1.2043e1,1.4024e2,1.3075e3,8.4849e2,8.1594e4,6.6522e6,4.6380e3,2.0049e3,5.9784e2,4.3895e3,1.1475e6,3.6173e2,8.6924e2,6.8985e3,4.3372e5,1.9793e2,4.6586e2,3.6714e5,1.2464e3,2.6328e7,4.1782e5,3.1892e3,1.3887e6,1.4537e3,5.8976e5,2.6228e4,6.2433e6,1.6606e6,1.5917e3,8.3642e5,5.2386e4,1.2606e5,1.3931e3,3.9444e5,3.5180e5,7.0183e3,9.5752e3,1.3665e5,1.1453e5,6.8915e3,2.0877e4,2.3971e5,2.0373e4,2.5039e5,1.5025e3,5.4383e4,1.0335e4,6.8993e4,1.3857e4,2.3162e4,4.9141e4,1.7994e4,3.1506e3,5.5804e3,9.2976e3,1.5608e4,8.5509e3,1.2369e4,2.1002e3,2.4881e3,4.4008e3,5.7861e3,2.9770e3,3.2652e3,1.8297e3,2.0802e3,1.9370e3,1.3678e3,1.1349e3,1.1608e3,1.2178e3,6.1309e2,8.2984e2,6.4571e2 1.0402e1,6.5295e1,3.3121e4,1.4099e5,5.5084e4,5.9476e3,1.1666e3,1.4965e2
+segment 12 423 452 0.000578 126.409 7.7402e-5,9.7331e-5,5.3453e-5,1.1094e-4,1.3849e-4,1.3192e-4,1.0792e-4,1.2912e-4,1.8105e-4,1.8460e-4,1.0090e-4,2.9613e-4,8.8821e-5,2.0281e-4,1.6266e-4,2.5469e-4,2.9638e-4,2.3801e-4,2.1357e-4,3.8221e-4,3.8169e-4,1.4800e-4,8.9534e-5,1.1295e-5,7.3097e-5,8.1875e-5,5.9152e-5,7.3384e-5,1.4790e-4,3.1291e-5,1.3767e-4,8.9040e-5,1.4120e-4,8.1868e-5,9.2293e-5,8.8799e-5,1.2533e-4,1.1199e-4,1.0365e-4,2.2679e-4,3.8941e-5,6.7171e-5,3.9386e-5,5.6289e-5,8.2475e-5,4.4945e-5,2.5755e-5,4.1855e-5,3.7860e-5,3.7831e-5,5.2189e-5,5.8148e-5,3.4669e-5,3.3794e-5,3.6242e-5,2.3710e-5,2.2333e-5,2.3568e-5,4.1146e-5,2.0683e-5,2.8203e-5,1.7143e-5,1.9415e-5,2.1557e-5,2.2763e-5,1.7420e-5,1.2406e-5,1.8777e-5,1.5763e-5,1.3685e-5,1.1550e-5,1.4314e-5,1.0521e-5,1.2608e-5,1.1215e-5,1.0010e-5,1.0132e-5,9.7896e-6,8.7835e-6,8.4415e-6,8.9786e-6,7.0126e-6,7.8000e-6,7.2956e-6,6.3130e-6,6.6621e-6,6.8869e-6,6.2871e-6,5.8089e-6,5.8399e-6,5.8191e-6,5.7340e-6,5.7001e-6,5.3559e-6,5.3353e-6,6.0665e-6,5.6606e-6,5.8563e-6,6.3307e-6,6.6990e-6 3.5377e-4,2.7218e-5,9.8695e-6,9.8981e-6,6.4530e-6,4.5947e-6,2.8107e-6,1.9348e-6
+segment 13 453 522 0.401346 497.522 3.6918e4,9.3386e3,4.9330e3,1.7056e4,7.7250e4,1.7661e4,1.8086e4,7.1470e4,7.5253e4,2.8483e5,1.9190e5,1.2238e5,1.7717e5,7.7645e4,2.0486e5,1.7727e5,2.1232e5,7.5386e5,4.8557e5,1.1014e6,1.5324e6,7.3858e5,1.0317e6,1.1907e5,3.2561e5,2.5662e5,4.4921e5,3.9665e5,2.6736e5,3.2509e5,3.9308e5,6.7131e6,5.0624e5,5.4490e5,6.0410e5,4.1992e5,1.0657e6,2.0972e5,4.6559e5,2.1493e5,9.1435e5,1.9329e5,1.7435e5,5.9139e7,9.7108e4,2.4833e7,7.8567e5,2.0009e5,1.4256e6,2.4645e5,8.0131e5,2.2865e5,6.4608e6,1.7713e6,1.1164e5,8.2678e5,7.1298e5,1.6683e5,9.1388e4,3.2846e5,4.8417e5,2.1131e5,2.0047e6,1.7663e5,2.2609e5,8.4759e4,2.1848e5,3.3657e5,2.0590e5,4.6211e5,7.6552e4,1.9356e5,9.6942e4,6.8669e4,1.3814e5,5.4107e4,8.4080e4,1.0048e5,5.5776e4,4.5656e4,4.5069e4,5.0228e4,4.0803e4,3.6851e4,3.0940e4,2.8567e4,2.4671e4,2.3471e4,2.6745e4,2.1494e4,1.8640e4,1.8861e4,1.7750e4,1.5217e4,1.4916e4,1.3522e4,1.3994e4,1.3372e4,1.1876e4,1.1718e4 2.5292e3,2.3131e4,3.8568e4,3.8944e5,4.1583e4,1.7552e4,2.2877e3,6.4180e2
+segment 14 523 560 0.002578 122.204 2.9297e-5,4.3628e-5,6.2986e-5,5.5150e-5,5.8083e-5,9.5296e-5,5.5375e-5,1.0913e-4,8.4506e-5,9.5872e-5,1.2206e-4,1.2566e-4,8.9022e-5,1.1903e-4,1.5354e-4,1.3560e-4,1.6645e-4,2.3109e-4,1.8613e-4,2.8200e-4,2.0516e-4,3.1167e-4,2.3004e-4,3.2839e-4,3.4881e-4,2.5821e-4,4.0541e-4,4.2534e-4,3.6323e-4,3.2434e-4,4.4331e-4,4.1574e-4,4.6306e-4,4.1527e-4,4.9857e-4,5.2414e-4,4.7584e-4,3.6890e-4,5.3128e-4,4.5416e-4,5.0740e-4,4.2560e-4,4.4110e-4,4.1416e-4,4.2040e-4,4.1094e-4,4.6108e-4,3.4898e-4,3.6290e-4,3.0278e-4,3.4720e-4,3.0246e-4,2.3777e-4,2.1546e-4,2.3023e-4,1.8078e-4,1.5882e-4,1.5454e-4,1.2588e-4,1.0970e-4,8.7427e-5,9.3329e-5,3.0207e-5,1.8706e-5,1.8214e-5,1.9119e-5,2.4182e-5,3.0640e-5,4.2515e-5,4.1118e-5,6.3503e-5,8.6955e-5,9.8107e-5,1.3683e-4,1.0198e-4,1.0533e-4,1.0044e-4,1.0447e-4,9.3330e-5,8.1963e-5,7.9308e-5,4.2390e-5,2.4710e-5,2.4102e-5,2.5683e-5,3.4565e-5,4.5043e-5,5.0907e-5,5.7386e-5,5.6603e-5,3.8943e-5,3.2522e-5,3.2933e-5,3.5450e-5,4.2350e-5,4.0536e-5,4.0807e-5,4.2824e-5,4.1703e-5,5.0568e-5 5.7579e-3,7.2071e-5,2.6184e-5,2.6275e-5,1.7692e-5,7.2960e-6,1.0252e-5,6.4752e-6

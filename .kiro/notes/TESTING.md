@@ -27,7 +27,8 @@ Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and
 2. If you have a Game Gear baseball game (World Series Baseball, The Majors, Nomo's World Series),
    save in it, close it, open it again. The save is there.
 3. Load a Master System or Game Gear save state from before the update. It carries on.
-4. If you have Junior King, Donkey King Jr., Up Maguila or Donkey Kong II, open it. It plays.
+4. If you have Radar Scope, Junior King, Donkey King Jr., Up Maguila or Donkey Kong II, open it. It
+   plays. In Radar Scope a coloured grid moves behind the ships and the stars twinkle.
 5. GameCube, if you have it unlocked: in the game, ⋯, Core settings, Memory card B, pick a size, and
    restart the game. The game sees a second memory card.
 6. Atari 7800 on cAtari: play a few minutes of a game you know. The sound effects and the picture are

@@ -166,12 +166,13 @@ fn headline(board: Board) -> &'static str {
         Board::Dkong(dkong::Variant::DonkeyKongJr | dkong::Variant::DonkeyKongJrInverted) => "Donkey Kong Jr.",
         Board::Dkong(dkong::Variant::DonkeyKongBraze | dkong::Variant::DonkeyKongBrazeBanked) => "Donkey Kong",
         Board::Dkong(dkong::Variant::DonkeyKongJrBraze) => "Donkey Kong Jr.",
+        Board::Dkong(dkong::Variant::RadarScope) => "Radar Scope",
     }
 }
 
 /// The order the boards are named in.
 const HEADLINES: &[&str] =
-    &["Pac-Man, Ms. Pac-Man", "Galaxian", "Scramble", "Frogger", "Amidar", "Jump Bug", "Donkey Kong", "Donkey Kong Jr."];
+    &["Pac-Man, Ms. Pac-Man", "Galaxian", "Scramble", "Frogger", "Amidar", "Jump Bug", "Donkey Kong", "Donkey Kong Jr.", "Radar Scope"];
 
 /// What a player reads when cArcade doesn't know a game, built from the boards it plays.
 pub fn plays_now() -> String {
@@ -516,6 +517,7 @@ impl Found {
             sprites: get("gfx2"),
             proms: get("proms"),
             braze: get("braze"),
+            radar: get("gfx3"),
         }
     }
 
@@ -585,6 +587,7 @@ mod tests {
                 Board::Pacman(..) => &["maincpu", "gfx1", "proms", "namco"],
                 Board::Galaxian(galaxian::Variant::Konami(_), ..) => &["maincpu", "gfx1", "proms", "audiocpu"],
                 Board::Galaxian(..) => &["maincpu", "gfx1", "proms"],
+                Board::Dkong(dkong::Variant::RadarScope) => &["maincpu", "soundcpu", "gfx1", "gfx2", "gfx3", "proms"],
                 Board::Dkong(_) => &["maincpu", "soundcpu", "gfx1", "gfx2", "proms"],
             };
             for t in needs {
@@ -605,7 +608,7 @@ mod tests {
     fn the_known_boards_are_named_to_the_player() {
         assert_eq!(
             Refusal::Unknown.line(),
-            "Our arcade emulator can\u{2019}t play this one yet. Right now it plays Pac-Man, Ms. Pac-Man, Galaxian, Scramble, Frogger, Amidar, Jump Bug, Donkey Kong, Donkey Kong Jr. and games on the same boards."
+            "Our arcade emulator can\u{2019}t play this one yet. Right now it plays Pac-Man, Ms. Pac-Man, Galaxian, Scramble, Frogger, Amidar, Jump Bug, Donkey Kong, Donkey Kong Jr., Radar Scope and games on the same boards."
         );
         assert_eq!(
             Refusal::NeedsParent { parent: "mspacman".into() }.line(),

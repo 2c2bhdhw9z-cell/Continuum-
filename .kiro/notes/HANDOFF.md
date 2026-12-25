@@ -38,7 +38,14 @@ and Braze's five working high-score/Donkey Kong II kits are in. The Braze progra
 are decoded, Donkey Kong II switches both program banks, and its 128-byte high-score EEPROM is a
 real battery save that survives Restart. Four own test-program runs match MAME 0.289 on every one
 of 860 frames, all eight names route to Arcade in the app, the complete cArcade suite and the real
-engine-loader test pass. Radar Scope remains the last part of A3; continue there.
+engine-loader test pass.
+
+**cArcade: Radar Scope** (written 25 December, finishes A3). `radarscp` and `radarscpc` play: the
+glow, grid and stars (`src/radarscp.rs`) and the sounds match MAME 0.264 on our test programs. The
+first board (`radarscp1`) is out: speech chip and a bad chip dump. The set list entries were added to
+`set_list.rs` by hand in the script's format, and `make-set-list.py` has the board too, but it
+wasn't re-run (it needs MAME 0.289's `-listxml`). When it ships, add Radar
+Scope to the README's arcade line. Next in `tasks/arcade-2.json`: B1.
 
 GameCube memory cards: cGC now has both GameCube memory-card slots and all
 three Nintendo card capacities: 59 blocks (512 KiB), 251 (2 MiB) and 1019 (8 MiB). Slots A and B

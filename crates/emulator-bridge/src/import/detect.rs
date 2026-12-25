@@ -1060,7 +1060,7 @@ const CARCADE_SETS: &[&str] = &[
     "theendss", "scramble", "scrambles", "scrambles2", "strfbomb", "scramblebf", "scrambp",
     "spctrek", "scramce", "scrampt", "scramrf", "offensiv", "scramblebb", "kamikazesp", "bomber",
     "spcmission", "scobra", "scobrase", "scobras", "scobrab", "suprheli", "armorcar", "armorcar2",
-    "tazmania", "spdcoin", "dkong", "dkonghrd", "dkongo", "dkongj", "dkongjo", "dkongjo1",
+    "tazmania", "spdcoin", "radarscp", "radarscpc", "dkong", "dkonghrd", "dkongo", "dkongj", "dkongjo", "dkongjo1",
     "dkongf", "dkongpe", "dkonghs", "dkongike", "dkongx", "dkongx11", "dkongjr", "dkongjr2",
     "dkongjrj", "dkongjnrj", "dkongjrb", "dkongjre", "dkongjrpb", "dkongjrhs", "jrking", "dkingjr", "maguila",
     "piranha", "piranhao", "mspacmab3", "mspacmab5", "abscam", "titanpac", "mspacmbe", "mspacmbn",

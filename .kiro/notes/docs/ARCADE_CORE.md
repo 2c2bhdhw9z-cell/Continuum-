@@ -4,9 +4,9 @@
 more games on the boards it has and .7z files, then Galaga, Dig Dug and Xevious, then 1942, Time
 Pilot, Pooyan and Bomb Jack, then the 68000 with Capcom's CPS-1 and the Neo Geo; one build at the
 end). So far it adds 49 sets on the Pac-Man driver's other boards, 27 on the Galaxian family's
-nearby boards, and 8 on Donkey Kong hardware (Junior King, the inverted-PROM bootlegs and Braze's
-high-score/Donkey Kong II kits), and reads .7z sets as well as zips. Braze's 128-byte EEPROM is
-kept as the game's battery save. Radar Scope is the part of that Donkey Kong item still open. **The first version (16 October 2026) is finished and in the app.** cArcade plays
+nearby boards, and 10 on Donkey Kong hardware (Radar Scope, Junior King, the inverted-PROM bootlegs
+and Braze's high-score/Donkey Kong II kits), and reads .7z sets as well as zips. Braze's 128-byte EEPROM is
+kept as the game's battery save. **The first version (16 October 2026) is finished and in the app.** cArcade plays
 199 sets on three kinds of board: 65 on the Pac-Man board, 119 on the Galaxian family's
 (Galaxian and Moon Cresta, and Konami's Scramble, The End, Super Cobra, Frogger and Amidar), and
 15 on Donkey Kong's (Donkey Kong and Donkey Kong Jr.), every one listed in "What it plays". The
@@ -175,7 +175,7 @@ random in MAME, is a shift register here.
   set F-1); `dkongjrb` Donkey Kong Jr. (bootleg); `dkongjre` Donkey Kong Junior (E kit); `dkongjrpb`
   Donkey Kong Junior (P kit, bootleg).
 
-### Donkey Kong hardware added in the second round (8 sets)
+### Donkey Kong hardware added in the second round (10 sets)
 
 - Junior bootlegs: `jrking` Junior King, whose larger sprite ROMs expose all 256 codes;
   `dkingjr` Donkey King Jr. and `maguila` Up Maguila, whose palette PROM outputs are inverted.
@@ -186,7 +186,24 @@ random in MAME, is a shift register here.
 
 Our Junior-board program on the three bootlegs and Donkey Kong program on the banked Braze board
 match MAME 0.289 on all 860 frames. The five kits share that decoder; MAME's two broken combo kits
-remain out. Radar Scope is still open in `tasks/arcade-2.json` A3.
+remain out.
+
+- Radar Scope (25 December 2026): `radarscp` (TRS02, rev. D) and its clone `radarscpc` (rev. C).
+  `src/radarscp.rs` is what the board shows behind the tiles: the blue glow, the radar grid that
+  zooms and the twinkling stars, from its 2 KB table ROM and a model of its analogue timing circuit,
+  stepped once a line. 7C80h sets the grid's colour and 7D81h switches it on. Its sounds are
+  `RadarCircuit` in `src/dkong_sound.rs`.
+
+Two programs of ours prove it, against **MAME 0.264** (Ubuntu's package; 0.289 wasn't at hand, and
+its Radar Scope video and sound code is the same in both): `radar` matches on all 300 frames, and on
+`radsound` the pictures, every 8035 instruction and the analogue effects match, the effects within
+two steps a sample. Where the DAC plays, 0.264 places its steps up to a sample away from 0.289, so
+there the test holds the tone and level (within 1%). To run 0.264 pass it `-nocompressor`; it
+doesn't reproduce some older 0.289 references (`raster`, `dksound`, `jrsound`), so don't rewrite
+those with it. Not compared: latch 6H bit 2's noise in the picture, which MAME draws at random. No
+real Radar Scope has been played on it.
+
+Out: `radarscp1` (the TRS01 board), which needs a speech chip and has a bad PROM dump.
 
 ## How the second round's Pac-Man boards are proved
 
@@ -400,7 +417,7 @@ Arcade games are zips named after the game (`pacman.zip`), holding the board's R
    which MAME also runs (with a warning). The log names the chips that differ.
 6. **Otherwise it refuses with one plain sentence**, never a crash. For a game it doesn't know:
    "Our arcade emulator can't play this one yet. Right now it plays Pac-Man, Ms. Pac-Man, Galaxian,
-   Scramble, Frogger, Amidar, Jump Bug, Donkey Kong, Donkey Kong Jr. and games on the same boards." The sentence is built from the boards that are switched on. For a split
+   Scramble, Frogger, Amidar, Jump Bug, Donkey Kong, Donkey Kong Jr., Radar Scope and games on the same boards." The sentence is built from the boards that are switched on. For a split
    clone with no parent: "This one needs mspacman.zip next to it." For a missing or bad chip:
    "This copy of Pac-Man is missing a piece. A complete copy of pacman.zip fixes it."
 

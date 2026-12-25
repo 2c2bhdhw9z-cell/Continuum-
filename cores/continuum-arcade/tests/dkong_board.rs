@@ -181,6 +181,6 @@ fn the_committed_programs_are_what_their_sources_assemble_to() {
             checked += 1;
         }
     }
-    // Nine programs, and the tiles, sprites and PROMs.
-    assert_eq!(checked, 12, "only {checked} files assembled");
+    // Eleven programs, and the tiles, sprites and PROMs.
+    assert_eq!(checked, 14, "only {checked} files assembled");
 }

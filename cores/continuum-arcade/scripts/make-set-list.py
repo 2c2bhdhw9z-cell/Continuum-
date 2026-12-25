@@ -169,7 +169,7 @@ GALAXIAN_REGIONS = {"maincpu", "gfx1", "proms", "audiocpu"}
 # our board variant, and the ROM regions that board has (tag: size). The Junior bootlegs below
 # differ only in palette-ROM sense or in having all 256 sprite codes. Left out here: Braze's
 # kits (an extra decrypting chip, added separately below), and the driver's other machines
-# (Radar Scope, Donkey Kong 3, the S2650 conversions, ...).
+# (Radar Scope's first board with its speech chip, Donkey Kong 3, the S2650 conversions, ...).
 DKONG_MACHINES = {
     ("dkong2b", "empty_init"): "DVariant::DonkeyKong",
     ("dkongjr", "empty_init"): "DVariant::DonkeyKongJr",
@@ -177,6 +177,7 @@ DKONG_MACHINES = {
     ("dk_braze", "init_dkonghs"): "DVariant::DonkeyKongBraze",
     ("dk_braze", "init_dkongx"): "DVariant::DonkeyKongBrazeBanked",
     ("dkj_braze", "init_dkonghs"): "DVariant::DonkeyKongJrBraze",
+    ("radarscp", "empty_init"): "DVariant::RadarScope",
 }
 DKONG_REGIONS = {
     "DVariant::DonkeyKong": {"maincpu": 0x10000, "soundcpu": 0x1800, "gfx1": 0x1000, "gfx2": 0x2000, "proms": 0x300},
@@ -185,6 +186,7 @@ DKONG_REGIONS = {
     "DVariant::DonkeyKongBraze": {"maincpu": 0x10000, "braze": 0x10000, "soundcpu": 0x1800, "gfx1": 0x1000, "gfx2": 0x2000, "proms": 0x300},
     "DVariant::DonkeyKongBrazeBanked": {"maincpu": 0x10000, "braze": 0x10000, "soundcpu": 0x1800, "gfx1": 0x1000, "gfx2": 0x2000, "proms": 0x300},
     "DVariant::DonkeyKongJrBraze": {"maincpu": 0x10000, "braze": 0x10000, "soundcpu": 0x1000, "gfx1": 0x2000, "gfx2": 0x2000, "proms": 0x300},
+    "DVariant::RadarScope": {"maincpu": 0x10000, "soundcpu": 0x1800, "gfx1": 0x1000, "gfx2": 0x2000, "gfx3": 0x800, "proms": 0x300},
 }
 DKONG_SET_REGIONS = {
     "jrking": {"maincpu": 0x10000, "soundcpu": 0x1000, "gfx1": 0x2000, "gfx2": 0x4000, "proms": 0x300},

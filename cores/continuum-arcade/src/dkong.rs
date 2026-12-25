@@ -1,4 +1,5 @@
-//! Nintendo's Donkey Kong board (the two-board TKG-04 set) and Donkey Kong Jr.'s, as MAME 0.289's
+//! Nintendo's Donkey Kong board (the two-board TKG-04 set), Donkey Kong Jr.'s, and Radar Scope's
+//! (TRS-02), which Donkey Kong's was made from, as MAME 0.289's
 //! dkong.cpp, dkong_v.cpp and dkong_a.cpp describe them (.kiro/notes/docs/ARCADE_CORE.md).
 //!
 //! - **The Z80** runs at 3.072 MHz (the 61.44 MHz crystal / 20), with the program in ROM at
@@ -45,6 +46,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::dkong_sound::{self, Input, Sound};
 use crate::mcs48::{self, Mcs48, Model};
+use crate::radarscp::{self, Dot, Radar};
 use crate::z80::{Bus, Z80};
 
 /// The picture, upright.
@@ -105,6 +107,9 @@ pub enum Variant {
     DonkeyKongBrazeBanked,
     /// Braze's high-score add-on on Donkey Kong Jr.'s board.
     DonkeyKongJrBraze,
+    /// Radar Scope (TRS-02), the board Donkey Kong's came from: no tune ROM, a glow, a radar grid
+    /// and stars behind the tiles (`radarscp`), and its own analogue effects.
+    RadarScope,
 }
 
 impl Variant {
@@ -146,6 +151,8 @@ pub struct Roms {
     pub proms: Vec<u8>,
     /// Braze add-on's encrypted program (64 KiB); empty on an original board.
     pub braze: Vec<u8>,
+    /// gfx3: where Radar Scope's grid and stars go (2 KB); empty on the other boards.
+    pub radar: Vec<u8>,
 }
 
 /// The input ports, as the program reads them: the sticks and buttons (IN0 player 1, IN1
@@ -495,86 +502,147 @@ struct Rom {
     tiles: Vec<u8>,
     sprites: Vec<u8>,
     colour_codes: Vec<u8>,
-    palette: [u32; 256],
+    palette: Vec<u32>,
+    radar: Vec<u8>,
 }
 
 pub struct Dkong {
     cpu: Z80,
     hw: Hw,
     rom: Rom,
+    /// What Radar Scope's board shows behind the tiles.
+    radar: Option<Radar>,
     line: [u32; RASTER_W],
+    /// The dots no tile or sprite covers, and what Radar Scope shows there.
+    clear: [bool; RASTER_W],
+    behind: [Dot; RASTER_W],
     video: Vec<u32>,
     audio: Vec<i16>,
 }
 
-/// One gun of the colour circuit, as MAME's resnet model works it out: the PROM bits drive
-/// 1 kΩ / 470 Ω / 220 Ω (red, green) or 470 Ω / 220 Ω (blue) from TTL outputs (0.05 V low,
-/// 4 V high through 50 Ω), against a pull-up to 5 V (470 Ω, blue 680 Ω); red and green go through
-/// a darlington (no lower than 0.7 V), blue through one transistor (0.7 V lost); the monitor
-/// (a Sanyo EZV20) inverts and takes 0.7 V to 3.6 V as its range.
-fn gun(bits: u8, blue: bool) -> u8 {
-    let (r, bias, minout, cut): (&[f64], f64, f64, f64) = if blue {
-        (&[470.0, 220.0], 680.0, 0.0, 0.7)
-    } else {
-        (&[1000.0, 470.0, 220.0], 470.0, 0.7, 0.0)
-    };
-    let (vol, voh, ttl_r, vcc) = (0.05, 4.0, 50.0, 5.0);
-    let mut total = 0.0;
-    let mut v = 0.0;
-    for (i, &res) in r.iter().enumerate() {
-        if bits >> i & 1 == 0 {
-            total += 1.0 / res;
-            v += vol / res;
-        }
-    }
-    total += 1.0 / bias;
-    v += vcc / bias;
-    // Above a high output's voltage, the high outputs carry no current.
-    let open = v / total > voh;
-    for (i, &res) in r.iter().enumerate() {
-        if bits >> i & 1 != 0 && !open {
-            total += 1.0 / (res + ttl_r);
-            v += voh / (res + ttl_r);
-        }
-    }
-    let mut out = (v / total - cut).max(minout);
-    out = (vcc - out - 0.7).max(0.0).min(vcc - 1.4) / (vcc - 1.4) * vcc;
-    (out * 255.0 / vcc + 0.4) as u8
+/// One gun of a board's colour circuit: the resistors its PROM bits drive, what pulls the point
+/// where they meet up (`bias` ohms to `v_bias`; 0 is none) and down (`ground` ohms; 0 is none),
+/// and whether one transistor follows (0.7 V lost) or a darlington (no lower than 0.7 V).
+struct Gun<'a> {
+    bits: &'a [f64],
+    bias: f64,
+    v_bias: f64,
+    ground: f64,
+    darlington: bool,
+    /// The bits come from TTL outputs (0.05 V low, 4 V high through 50 Ω) rather than swinging the
+    /// full 0 to 5 V.
+    ttl: bool,
 }
 
-/// The 256 colours: red from the high PROM's bits 1-3, green from its bit 0 and the low PROM's
-/// bits 2-3, blue from the low PROM's bits 0-1; colour 0 of each four is black (the PROMs are
-/// switched off there). Then MAME's normalisation: brightness stretched to 0-255, hue kept.
-fn palette(proms: &[u8]) -> [u32; 256] {
-    let mut rgb = [(0i32, 0i32, 0i32); 256];
-    for (i, c) in rgb.iter_mut().enumerate() {
-        if i & 3 == 0 {
-            continue;
+impl Gun<'_> {
+    /// Its brightness with `bits` high, as MAME's resnet model works it out. The monitor (a Sanyo
+    /// EZV20) inverts and takes 0.7 V to 3.6 V as its range.
+    fn level(&self, bits: u8) -> u8 {
+        let vcc = 5.0;
+        let (vol, voh, high_r) = if self.ttl { (0.05, 4.0, 50.0) } else { (0.0, vcc, 0.0) };
+        let mut total = 0.0;
+        let mut v = 0.0;
+        for (i, &res) in self.bits.iter().enumerate() {
+            if bits >> i & 1 == 0 {
+                total += 1.0 / res;
+                v += vol / res;
+            }
         }
-        let (lo, hi) = (proms[i], proms[0x100 + i]);
-        let r = hi >> 1 & 7;
-        let g = (hi << 2 & 4) | (lo >> 2 & 3);
-        let b = lo & 3;
-        *c = (i32::from(gun(r, false)), i32::from(gun(g, false)), i32::from(gun(b, true)));
+        if self.bias != 0.0 {
+            total += 1.0 / self.bias;
+            v += self.v_bias / self.bias;
+        }
+        if self.ground != 0.0 {
+            total += 1.0 / self.ground;
+        }
+        // Above a high output's voltage, the high outputs carry no current.
+        let open = self.ttl && v / total > voh;
+        for (i, &res) in self.bits.iter().enumerate() {
+            if bits >> i & 1 != 0 && !open {
+                total += 1.0 / (res + high_r);
+                v += voh / (res + high_r);
+            }
+        }
+        let mut out = if self.darlington { (v / total).max(0.7) } else { (v / total - 0.7).max(0.0) };
+        out = (vcc - out - 0.7).max(0.0).min(vcc - 1.4) / (vcc - 1.4) * vcc;
+        (out * 255.0 / vcc + 0.4) as u8
     }
-    let y = |c: (i32, i32, i32)| 299 * c.0 + 587 * c.1 + 114 * c.2;
+}
+
+type Rgb = (i32, i32, i32);
+
+/// The PROMs' 256 colours: red from the high PROM's bits 1-3 (through 1 kΩ, 470 Ω and 220 Ω),
+/// green from its bit 0 and the low PROM's bits 2-3 (the same), blue from the low PROM's bits 0-1
+/// (470 Ω and 220 Ω), against pull-ups of 470 Ω, 470 Ω and 680 Ω to `v_bias`; colour 0 of each four
+/// is `off` (the PROMs are switched off there).
+fn prom_colours(proms: &[u8], v_bias: f64, off: Rgb) -> Vec<Rgb> {
+    let three = [1000.0, 470.0, 220.0];
+    let two = [470.0, 220.0];
+    let rg = Gun { bits: &three, bias: 470.0, v_bias, ground: 0.0, darlington: true, ttl: true };
+    let blue = Gun { bits: &two, bias: 680.0, v_bias, ground: 0.0, darlington: false, ttl: true };
+    (0..256)
+        .map(|i| {
+            if i & 3 == 0 {
+                return off;
+            }
+            let (lo, hi) = (proms[i], proms[0x100 + i]);
+            let g = (hi << 2 & 4) | (lo >> 2 & 3);
+            (i32::from(rg.level(hi >> 1 & 7)), i32::from(rg.level(g)), i32::from(blue.level(lo & 3)))
+        })
+        .collect()
+}
+
+/// MAME's normalisation: the brightness of a set of colours stretched to 0-255, hue kept.
+fn normalise(rgb: &[Rgb]) -> Vec<u32> {
+    let y = |c: Rgb| 299 * c.0 + 587 * c.1 + 114 * c.2;
     let ymin = rgb.iter().map(|&c| y(c)).min().unwrap();
     let ymax = rgb.iter().map(|&c| y(c)).max().unwrap();
-    let mut out = [0u32; 256];
-    for (o, &c) in out.iter_mut().zip(&rgb) {
-        let (mut r, mut g, mut b) = c;
-        if ymax > ymin {
-            let yy = y(c);
-            let u = (b - yy / 1000) * 492 / 1000;
-            let v = (r - yy / 1000) * 877 / 1000;
-            let target = (yy - ymin) * 256 / (ymax - ymin);
-            r = target + 1140 * v / 1000;
-            g = target - 395 * u / 1000 - 581 * v / 1000;
-            b = target + 2032 * u / 1000;
-        }
-        let k = |x: i32| x.clamp(0, 255) as u32;
-        *o = k(r) << 16 | k(g) << 8 | k(b);
-    }
+    rgb.iter()
+        .map(|&c| {
+            let (mut r, mut g, mut b) = c;
+            if ymax > ymin {
+                let yy = y(c);
+                let u = (b - yy / 1000) * 492 / 1000;
+                let v = (r - yy / 1000) * 877 / 1000;
+                let target = (yy - ymin) * 256 / (ymax - ymin);
+                r = target + 1140 * v / 1000;
+                g = target - 395 * u / 1000 - 581 * v / 1000;
+                b = target + 2032 * u / 1000;
+            }
+            let k = |x: i32| x.clamp(0, 255) as u32;
+            k(r) << 16 | k(g) << 8 | k(b)
+        })
+        .collect()
+}
+
+/// Donkey Kong's and Jr.'s 256 colours.
+fn palette(proms: &[u8]) -> Vec<u32> {
+    normalise(&prom_colours(proms, 5.0, (0, 0, 0)))
+}
+
+/// Radar Scope's colours after the PROMs' 256: the glow's 256 levels, the grid's eight colours
+/// (three bits, one a gun), the stars' red.
+const GLOW: usize = 256;
+const GRID: usize = GLOW + 256;
+const STAR: usize = GRID + 8;
+
+fn radar_palette(proms: &[u8]) -> Vec<u32> {
+    let level = |bits: &[f64], bias, v_bias, ground, darlington, ttl, on: u8| {
+        i32::from(Gun { bits, bias, v_bias, ground, darlington, ttl }.level(on))
+    };
+    // The PROMs switched off: only the pull-ups (470 Ω) and 4.7 kΩ to ground.
+    let off = level(&[], 470.0, 4.0, 4_700.0, true, true, 0);
+    let mut rgb = prom_colours(proms, 4.0, (off, off, level(&[], 470.0, 4.0, 4_700.0, false, true, 0)));
+    let ladder = [128.0, 64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0];
+    let dark = level(&[], 470.0, 5.0, 4_700.0, true, false, 0);
+    rgb.extend((0..=255).map(|i| (dark, dark, level(&ladder, 0.0, 5.0, 0.0, false, false, i))));
+    rgb.extend((0..8u8).map(|i| {
+        let gun = |bit: u8, darlington| level(&[1.0], 0.0, 5.0, 0.0, darlington, true, i >> bit & 1);
+        (gun(0, true), gun(1, true), gun(2, false))
+    }));
+    let mut out = normalise(&rgb);
+    // The stars come after what MAME normalises: full red.
+    out.push((level(&[], 4_700.0, 5.0, 470.0, true, true, 0) as u32) << 16);
     out
 }
 
@@ -918,6 +986,10 @@ impl Dkong {
         need("tile", &roms.tiles, if jr { 0x2000 } else { 0x1000 })?;
         need("sprite", &roms.sprites, 0x2000)?;
         need("colour", &roms.proms, 0x300)?;
+        let radar = variant == Variant::RadarScope;
+        if radar {
+            need("radar", &roms.radar, radarscp::TABLE)?;
+        }
         let sprites = if roms.sprites.len() >= 0x4000 { 0x4000 } else { 0x2000 };
         let mut palette_proms = roms.proms[..0x300].to_vec();
         if variant.inverted_palette() {
@@ -932,7 +1004,8 @@ impl Dkong {
             tiles: roms.tiles[..if jr { 0x2000 } else { 0x1000 }].to_vec(),
             sprites: roms.sprites[..sprites].to_vec(),
             colour_codes: roms.proms[0x200..0x300].to_vec(),
-            palette: palette(&palette_proms),
+            palette: if radar { radar_palette(&palette_proms) } else { palette(&palette_proms) },
+            radar: roms.radar.clone(),
         };
         let mut snd_cpu = Mcs48::new(Model::I8035);
         snd_cpu.reset();
@@ -952,7 +1025,7 @@ impl Dkong {
             nmi_line: false,
             dma: Dma::default(),
             snd: SoundBoard { cpu: snd_cpu, cycles: 0, io: SoundIo::default() },
-            sound: Sound::new(jr),
+            sound: if radar { Sound::radar_scope() } else { Sound::new(jr) },
             sound_events: Vec::new(),
             samples: 0,
             latch6h: 0,
@@ -979,7 +1052,10 @@ impl Dkong {
             cpu: Z80::new(),
             hw,
             rom,
+            radar: radar.then(Radar::default),
             line: [0; RASTER_W],
+            clear: [true; RASTER_W],
+            behind: [Dot::Glow; RASTER_W],
             video: vec![0; WIDTH * HEIGHT],
             audio: vec![0; SAMPLES_PER_FRAME],
         };
@@ -1168,6 +1244,10 @@ impl Dkong {
     fn timers(&mut self, at: i128) {
         if at % AS_PER_LINE == 0 {
             let n = (at / AS_PER_LINE) % 264;
+            // The board powers on at line 240; the circuits start with the first line 0.
+            if at / AS_PER_LINE >= 24 {
+                self.radar_line(((240 + n) % 264) as usize);
+            }
             if n == 0 {
                 // VBLANK: the NMI line rises (the Z80's NMI is edge-triggered).
                 if self.hw.nmi_mask && !self.hw.nmi_line {
@@ -1506,6 +1586,13 @@ impl Dkong {
         let jr = hw.jr();
         let a = usize::from(addr);
         let when = Hw::time(at);
+        if let Some(radar) = &mut self.radar {
+            match addr {
+                0x7C80 => radar.grid_colour = (val & 7) ^ 7,
+                0x7D81 => radar.grid_on = val & 1 != 0,
+                _ => {}
+            }
+        }
         if hw.variant.braze_eeprom_address() == Some(addr) {
             hw.eeprom.write_pins(val);
             return Cut::On;
@@ -1607,6 +1694,14 @@ impl Dkong {
         self.sound_cpu_reset(at);
     }
 
+    /// Radar Scope's circuits step at the start of each line and say what the line shows behind the
+    /// tiles.
+    fn radar_line(&mut self, line: usize) {
+        let Some(radar) = &mut self.radar else { return };
+        let io = &self.hw.snd.io;
+        radar.line(&self.rom.radar, line, self.hw.flip, io.latch6h & 4 != 0, io.vp2 & 0x20 != 0, &mut self.behind);
+    }
+
     /// One line of the picture, as the beam draws it.
     fn draw_line(&mut self, line: usize) {
         let hw = &self.hw;
@@ -1623,6 +1718,7 @@ impl Dkong {
                 + 0x10 * usize::from(hw.palette_bank);
             let px = rom.tile_pixel(code, tx % 8, ty % 8);
             self.line[x] = pal[(colour * 4 + usize::from(px)) & 0xFF];
+            self.clear[x] = px == 0;
         }
         // The sprites: the first 16 whose rows cover the line, chosen during the line before.
         let mut vf = (line as u32).wrapping_sub(1) & 0xFF;
@@ -1663,8 +1759,18 @@ impl Dkong {
                     let p = rom.sprite_pixel(code, sx, sy);
                     if p != 0 {
                         self.line[px as usize] = pal[(colour * 4 + usize::from(p)) & 0xFF];
+                        self.clear[px as usize] = false;
                     }
                 }
+            }
+        }
+        if let Some(radar) = &self.radar {
+            for ((p, dot), _) in self.line.iter_mut().zip(&self.behind).zip(&self.clear).filter(|(_, &clear)| clear) {
+                *p = pal[match dot {
+                    Dot::Glow => GLOW + usize::from(radar.level),
+                    Dot::Grid => GRID + usize::from(radar.grid_colour),
+                    Dot::Star => STAR,
+                }];
             }
         }
         // Turned a quarter left in the cabinet: the raster's top is the screen's left.
@@ -1694,14 +1800,23 @@ impl Dkong {
     }
 
     pub fn save_state(&self) -> Vec<u8> {
-        bincode::serialize(&(&self.cpu, &self.hw, &self.video)).expect("a board state always serialises")
+        let mut state = bincode::serialize(&(&self.cpu, &self.hw, &self.video)).expect("a board state always serialises");
+        if let Some(radar) = &self.radar {
+            state.extend(bincode::serialize(radar).expect("the radar's state always serialises"));
+        }
+        state
     }
 
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
-        let (cpu, hw, video): (Z80, Hw, Vec<u32>) =
-            bincode::deserialize(data).map_err(|e| format!("not a Donkey Kong board state: {e}"))?;
+        let wrong = |e| format!("not a Donkey Kong board state: {e}");
+        let mut data = data;
+        let (cpu, hw, video): (Z80, Hw, Vec<u32>) = bincode::deserialize_from(&mut data).map_err(wrong)?;
         if hw.variant != self.hw.variant || video.len() != WIDTH * HEIGHT {
             return Err("that state is from a different board".into());
+        }
+        if self.radar.is_some() {
+            // Radar Scope's own circuits come after the board.
+            self.radar = Some(bincode::deserialize_from(&mut data).map_err(wrong)?);
         }
         self.cpu = cpu;
         self.hw = hw;
