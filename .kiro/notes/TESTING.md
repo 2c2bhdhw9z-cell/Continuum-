@@ -1,13 +1,16 @@
 # What to test, and what to tell me
 
-Last updated 25 December 2026. The newest install is build 258; the next one has the big cBoy
-update, and its steps are the first section below. (Written 14 November, history: the build after 246
+Last updated 25 December 2026. The newest install is build 260, with the big cBoy
+update; its steps are the first section below. (Written 14 November, history: the build after 246
 was the cBoy-timing build, 79 of Alyosha's 133 Advance timing tests inside it, and every link-port, halt and Game Boy test still passing.)
 Every older section is history. Do not ask the 192 passes again.
 No discs, no swapping discs, no second phone, no online, until they say otherwise. The TV check
 is still open.
 
-## Next install (after 258): the big cBoy update
+## Build 260 (25 December 2026): the big cBoy update
+
+https://github.com/acefhjl/Continuum-/releases/download/build-260-b33ba98/Continuum-260.ipa
+Commit b33ba98. Checked: 0.8.0 build 260, 41 emulators, the JIT helper, the new cBoy inside.
 
 Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and Game Boy Advance.
 

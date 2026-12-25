@@ -73,8 +73,9 @@ remains phone-only proof.
 
 - The big cBoy update of 27 November (`0c34280`) never reached an install: build 259 stopped in the
   Linux checks. `screenshot_suites_report` counted test pictures that `fetch-test-roms.sh` never
-  downloads as failures. No emulation was wrong. Build 258 (15 November) is the newest until the
-  build after this merge.
+  downloads as failures. No emulation was wrong. **Build 260** (`b33ba98`, 25 December)
+  has it all: 0.8.0 (260), 41 emulators, checked. The owner tests next: fix nothing until
+  the owner says so.
 - The 24 commits of `cboy-pass-a` are merged to master. They fix that check and add: the BIOS's own
   square root, division by zero, ArcTan and ArcTan2 (mGBA suite BIOS maths 615 of 615), register
   reads (I/O reads 130 of 130), channel 0 DMA reads of the cartridge, and a layer switched on right

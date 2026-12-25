@@ -355,7 +355,7 @@ launch with an empty library.
 ## Next up
 
 **25 December 2026.** The 27 November cBoy update and the `cboy-pass-a` work are on master:
-**Built, untested** once the build is out. HANDOFF.md "START HERE" has what changed; the phone steps
+**Built, untested**, in build 260 (https://github.com/acefhjl/Continuum-/releases/download/build-260-b33ba98/Continuum-260.ipa). HANDOFF.md "START HERE" has what changed; the phone steps
 are at the top of TESTING.md. It fixes the EEPROM saves found on the TV on 22 November (Super Mario
 Advance 2 said "Your saved data is corrupt."): build 258 and older still have that bug on cBoy.
 
