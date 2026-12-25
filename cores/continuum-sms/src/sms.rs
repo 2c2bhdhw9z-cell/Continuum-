@@ -43,6 +43,17 @@ fn hundred() -> u32 {
 
 const STATE_MAGIC: &[u8; 8] = b"CGEARST1";
 
+/// Parts of the machine added after players had save states: kept after everything else, so that a
+/// state from before them still loads (and an older cGear still loads a new state).
+#[derive(Default, Serialize, Deserialize)]
+struct Extra {
+    eeprom: crate::eeprom::Eeprom,
+    pak: [u8; 2],
+    psg_part: (f32, f32, u32),
+}
+
+const EXTRA_MAGIC: &[u8; 8] = b"CGEAREX1";
+
 fn default_rate() -> u32 {
     48_000
 }
@@ -54,10 +65,7 @@ impl Sms {
         cpu.sp = 0xDFF0;
         cpu.im = 1;
         let mut bus = Bus::new(rom);
-        bus.mapper = crate::bus::Mapper::detect(&bus.rom);
-        if bus.mapper == crate::bus::Mapper::Codemasters {
-            bus.banks = [0, 1, 0];
-        }
+        bus.set_mapper(crate::bus::Mapper::detect(&bus.rom));
         Sms { cpu, bus, over: 0, frames: 0, samples: Vec::new(), rate: default_rate(), pause_held: false, shown: Vec::new(), cpu_percent: 100, frame_left_eye: false }
     }
 
@@ -76,6 +84,9 @@ impl Sms {
     /// One line of CPU time, with the picture chip's line events at its start.
     pub fn run_line(&mut self, line: u16) {
         self.bus.vdp.start_line(line);
+        std::mem::swap(&mut self.samples, &mut self.bus.sound);
+        self.bus.sound_to = 0;
+        self.bus.sound_rate = self.rate;
         // Faster than the real CPU: more of its cycles fit in a line, and the counters the game
         // reads still see the line's own time.
         let k = self.cpu_percent.max(100);
@@ -92,10 +103,8 @@ impl Sms {
         }
         self.over = spent - budget;
         self.bus.clock += u64::from(LINE_CYCLES);
-        let hz = if self.bus.vdp.pal { CPU_HZ_PAL } else { CPU_HZ_NTSC };
-        let start = self.samples.len();
-        self.bus.psg.run(LINE_CYCLES, hz, self.rate, &mut self.samples);
-        self.bus.fm.mix_into(self.rate, &mut self.samples[start..]);
+        self.bus.sound_up_to(LINE_CYCLES);
+        std::mem::swap(&mut self.samples, &mut self.bus.sound);
     }
 
     /// The console's Pause button: pressing it is a non-maskable interrupt.
@@ -106,21 +115,32 @@ impl Sms {
         self.pause_held = held;
     }
 
+    fn extra(&self) -> Extra {
+        Extra { eeprom: self.bus.eeprom.clone(), pak: self.bus.pak, psg_part: self.bus.psg.part }
+    }
+
     pub fn save_state(&self) -> Vec<u8> {
         let mut out = STATE_MAGIC.to_vec();
         out.extend(bincode::serialize(self).unwrap_or_default());
+        out.extend(EXTRA_MAGIC);
+        out.extend(bincode::serialize(&self.extra()).unwrap_or_default());
         out
     }
 
     /// Loads a state; the cartridge itself is not in it and stays.
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
         let body = data.strip_prefix(STATE_MAGIC.as_slice()).ok_or("not a cGear state")?;
-        let mut next: Sms = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .allow_trailing_bytes()
-            .with_limit(body.len() as u64)
-            .deserialize(body)
-            .map_err(|e| e.to_string())?;
+        let options = || bincode::DefaultOptions::new().with_fixint_encoding().allow_trailing_bytes().with_limit(body.len() as u64);
+        let mut rest = body;
+        let mut next: Sms = options().deserialize_from(&mut rest).map_err(|e| e.to_string())?;
+        // States from before these parts were kept have nothing here: the parts start afresh.
+        let extra: Extra = match rest.strip_prefix(EXTRA_MAGIC.as_slice()) {
+            Some(x) => options().deserialize(x).map_err(|e| e.to_string())?,
+            None => Extra::default(),
+        };
+        next.bus.eeprom = extra.eeprom;
+        next.bus.pak = extra.pak;
+        next.bus.psg.part = extra.psg_part;
         next.bus.rom = std::mem::take(&mut self.bus.rom);
         // The cheat codes the app switched on stay on (they're not in the state).
         next.bus.cheats = std::mem::take(&mut self.bus.cheats);
@@ -202,6 +222,20 @@ mod tests {
         assert_eq!(m.bus.ram[0], 0x42);
         assert_eq!(m.bus.rom.len(), 0x8000);
         assert!(m.load_state(&s[..10]).is_err());
+    }
+
+    #[test]
+    fn a_state_from_before_the_parts_carried_beside_it_still_loads() {
+        let mut m = looping();
+        m.bus.pak = [3, 4];
+        m.run_frame();
+        let s = m.save_state();
+        let at = s.windows(8).rposition(|w| w == EXTRA_MAGIC).unwrap();
+        m.load_state(&s[..at]).unwrap();
+        assert_eq!((m.bus.ram[0], m.bus.pak), (0x42, [0, 0]));
+        m.load_state(&[s.clone(), vec![0; 1024]].concat()).unwrap();
+        assert_eq!(m.bus.pak, [3, 4]);
+        assert_eq!(m.save_state(), s, "nothing lost on the way");
     }
 
     #[test]

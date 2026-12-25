@@ -123,7 +123,29 @@ pub struct Vdp {
     /// The picture, 256 pixels a line, XRGB8888, as many lines as the mode shows.
     #[serde(skip)]
     pub frame: Vec<u32>,
+    /// The line of the Master System's own mode being drawn (`draw_up_to`). Never part-way at the
+    /// end of a frame, so not in a save state.
+    #[serde(skip)]
+    beam: Option<Box<Beam>>,
 }
+
+/// A line part-way through being drawn: what the chip takes at its start, and how far it is.
+#[derive(Clone)]
+struct Beam {
+    line: u16,
+    /// The picture is on for this line, and its sideways scroll.
+    on: bool,
+    hscroll: u8,
+    /// The sprites, looked up as the line starts: each pixel's colour and whether one is there.
+    sprites: ([u8; WIDTH], [bool; WIDTH]),
+    /// Pixels drawn so far.
+    x: usize,
+}
+
+/// The CPU cycle of a line at which its first pixel is drawn, by where the beam is when sprites
+/// meet (`sprite_line`): pixel x at H count x / 2 + 6, and H count 0 at cycle 16. Three pixels
+/// every two cycles from there.
+const FIRST_PIXEL: u32 = 24;
 
 impl Default for Vdp {
     fn default() -> Vdp {
@@ -155,6 +177,7 @@ impl Default for Vdp {
             cram_latch: 0,
             vscroll: 0,
             frame: vec![0; WIDTH * 240],
+            beam: None,
         }
     }
 }
@@ -389,6 +412,7 @@ impl Vdp {
     /// it, and is reloaded from register 10 everywhere else; the frame interrupt comes on the
     /// line after the last of the picture.
     pub fn start_line(&mut self, line: u16) {
+        self.draw_up_to(LINE_CYCLES);
         self.line = line;
         let h = self.height();
         if line <= h {
@@ -480,64 +504,117 @@ impl Vdp {
         level(c) << 16 | level(c >> 2) << 8 | level(c >> 4)
     }
 
-    /// One line of the Master System's own mode (mode 4): the background with its scrolling,
-    /// flips, second palette and priority, then up to eight sprites, with the overflow and
-    /// collision flags. From Charles MacDonald's VDP documentation, "Mode 4".
+    /// Starts a line of the picture. The Master System's own mode (mode 4) is drawn as the beam
+    /// goes (`draw_up_to`), so a colour or scroll table changed part-way along shows from there on;
+    /// whether the picture is on, the sideways scroll and the sprites are taken as the line starts.
     fn draw_line(&mut self, line: u16) {
         if self.tms || self.regs[0] & 0x04 == 0 {
             self.draw_tms_line(line);
             return;
         }
-        let mut row = [0u32; WIDTH];
+        let on = self.regs[1] & 0x40 != 0;
+        let sprites = if on { self.sprite_line(line as u8) } else { ([0; WIDTH], [false; WIDTH]) };
+        self.beam = Some(Box::new(Beam { line, on, hscroll: self.regs[8], sprites, x: 0 }));
+    }
+
+    /// Draws the line now running as far as the beam has come `cycle` cycles into it. Called
+    /// before anything a game can change mid-line changes.
+    pub fn draw_up_to(&mut self, cycle: u32) {
+        let Some(mut beam) = self.beam.take() else { return };
+        let to = if cycle >= LINE_CYCLES { WIDTH } else { (cycle.saturating_sub(FIRST_PIXEL) as usize * 3 / 2).min(WIDTH) };
+        if to > beam.x {
+            self.draw_pixels(&beam, to);
+            beam.x = to;
+        }
+        if beam.x < WIDTH {
+            self.beam = Some(beam);
+        }
+    }
+
+    /// Pixels `beam.x` to `to` of a line: the background with its scrolling, flips, second palette
+    /// and priority, and the sprites. From Charles MacDonald's VDP documentation, "Mode 4".
+    fn draw_pixels(&mut self, beam: &Beam, to: usize) {
+        let (line, at) = (beam.line, usize::from(beam.line) * WIDTH);
+        if self.frame.len() < WIDTH * 240 {
+            self.frame.resize(WIDTH * 240, 0);
+        }
         let backdrop = self.colour(16 + usize::from(self.regs[7] & 15));
-        if self.regs[1] & 0x40 == 0 {
-            row.fill(backdrop);
-            self.put_row(line, &row);
+        if !beam.on {
+            self.frame[at + beam.x..at + to].fill(backdrop);
             return;
         }
         let tall = self.height() > 192;
-        // The background: which colour each pixel has (0-31) and whether it is in front.
-        let mut bg = [0u8; WIDTH];
-        let mut front = [false; WIDTH];
         let names = if tall {
             (usize::from(self.regs[2] & 0x0C) << 10) | 0x0700
         } else {
             usize::from(self.regs[2] & 0x0E) << 10
         };
         let rows = if tall { 256 } else { 224 };
-        for x in 0..WIDTH {
-            let col = x / 8;
-            let hs = if self.regs[0] & 0x40 != 0 && line < 16 { 0 } else { self.regs[8] };
-            let vs = if self.regs[0] & 0x80 != 0 && col >= 24 { 0 } else { self.vscroll };
-            let sx = (x as u16).wrapping_sub(u16::from(hs)) as u8;
-            let sy = (u16::from(line) + u16::from(vs)) % rows;
-            let mut entry_at = names + (usize::from(sy / 8) * 32 + usize::from(sx / 8)) * 2;
-            if self.sms1 && self.regs[2] & 1 == 0 {
-                entry_at &= !0x400;
-            }
-            let entry = u16::from(self.vram[entry_at & 0x3FFF]) | u16::from(self.vram[(entry_at + 1) & 0x3FFF]) << 8;
-            let tile = usize::from(entry & 0x1FF);
-            let mut ty = usize::from(sy % 8);
-            let mut tx = usize::from(sx % 8);
-            if entry & 0x400 != 0 {
-                ty = 7 - ty;
-            }
-            if entry & 0x200 != 0 {
-                tx = 7 - tx;
-            }
-            let c = self.tile_pixel(tile, ty, tx);
-            bg[x] = c | if entry & 0x800 != 0 { 16 } else { 0 };
-            front[x] = entry & 0x1000 != 0 && c != 0;
+        let hs = if self.regs[0] & 0x40 != 0 && line < 16 { 0 } else { usize::from(beam.hscroll) };
+        // The first model's address lines, masked by registers its successors ignore (SMS Power,
+        // "VDP differences"): register 3 for a tile's first two bitplanes, register 4 for the rest.
+        let masks = if self.sms1 {
+            (usize::from(self.regs[3]) << 1 | 1, usize::from(self.regs[4] & 7) << 6 | 0x3F)
+        } else {
+            (0x1FF, 0x1FF)
+        };
+        // The chip fetches 32 columns of tiles, the first one's left edge `fine` pixels in.
+        let fine = hs & 7;
+        let mut col = usize::MAX;
+        let (mut planes, mut second, mut in_front) = ([0u8; 4], 0u8, false);
+        for x in beam.x..to {
+            let (c, front) = if x < fine {
+                // Ahead of the first column there is no tile: colour 0, of the palette that a bit
+                // of tile $100 happens to pick (SMS Power, "leftmost pixels when scrolling").
+                (if self.leftmost_bit(line) { 16 } else { 0 }, false)
+            } else {
+                let px = (x - fine) % 8;
+                if col != (x - fine) / 8 {
+                    col = (x - fine) / 8;
+                    let (entry, sy) = self.name_entry(names, rows, line, hs, col);
+                    let tile = usize::from(entry & 0x1FF);
+                    let ty = usize::from(if entry & 0x400 != 0 { 7 - sy % 8 } else { sy % 8 });
+                    for (p, byte) in planes.iter_mut().enumerate() {
+                        let mask = if p < 2 { masks.0 } else { masks.1 };
+                        *byte = self.vram[((tile & mask) * 32 + ty * 4 + p) & 0x3FFF];
+                        if entry & 0x200 != 0 {
+                            *byte = byte.reverse_bits();
+                        }
+                    }
+                    second = if entry & 0x800 != 0 { 16 } else { 0 };
+                    in_front = entry & 0x1000 != 0;
+                }
+                let c = planes.iter().enumerate().fold(0, |c, (p, b)| c | (b >> (7 - px) & 1) << p);
+                (c | second, in_front && c != 0)
+            };
+            self.frame[at + x] = if x < 8 && self.regs[0] & 0x20 != 0 {
+                // The leftmost eight pixels in the backdrop colour.
+                backdrop
+            } else if beam.sprites.1[x] && !front {
+                self.colour(usize::from(beam.sprites.0[x]))
+            } else {
+                self.colour(usize::from(c))
+            };
         }
-        let (spr, taken) = self.sprite_line(line as u8);
-        for x in 0..WIDTH {
-            row[x] = if taken[x] && !front[x] { self.colour(usize::from(spr[x])) } else { self.colour(usize::from(bg[x])) };
+    }
+
+    /// The name table's entry for column `col` of the 32 fetched on `line`, and the row of the
+    /// scrolled picture it is on. The last eight columns stay put when register 0 bit 7 asks.
+    fn name_entry(&self, names: usize, rows: u16, line: u16, hs: usize, col: usize) -> (u16, u16) {
+        let vs = if self.regs[0] & 0x80 != 0 && col >= 24 { 0 } else { self.vscroll };
+        let sy = (line + u16::from(vs)) % rows;
+        let mut at = names + (usize::from(sy / 8) * 32 + ((col + 32 - hs / 8) & 31)) * 2;
+        if self.sms1 && self.regs[2] & 1 == 0 {
+            at &= !0x400;
         }
-        // The leftmost eight pixels in the backdrop colour, when register 0 bit 5 asks.
-        if self.regs[0] & 0x20 != 0 {
-            row[..8].fill(backdrop);
-        }
-        self.put_row(line, &row);
+        (u16::from(self.vram[at & 0x3FFF]) | u16::from(self.vram[(at + 1) & 0x3FFF]) << 8, sy)
+    }
+
+    /// Whether the pixels ahead of the first column use the second palette: the fifth pixel of
+    /// tile $100's second bitplane, on the row before this line's.
+    fn leftmost_bit(&self, line: u16) -> bool {
+        let row = usize::from(line.wrapping_add(u16::from(self.vscroll)).wrapping_sub(1) & 7);
+        self.vram[0x2000 + row * 4 + 1] & 0x08 != 0
     }
 
     /// The sprites on the line whose V counter is `vc`: the first eight in table order (all of
@@ -568,8 +645,11 @@ impl Vdp {
             found += 1;
             // The first model stretches only the first four sideways (all of them down).
             let wide = if self.sms1 && found > 4 { 1 } else { zoom };
-            let x0 = i32::from(self.vram[sat + 0x80 + n * 2]) - if self.regs[0] & 0x08 != 0 { 8 } else { 0 };
-            let mut tile = usize::from(self.vram[sat + 0x81 + n * 2]) | usize::from(self.regs[6] & 0x04) << 6;
+            // The first model's table address and tile numbers are masked by registers 5 and 6.
+            let table = if self.sms1 && self.regs[5] & 1 == 0 { sat } else { sat + 0x80 };
+            let tiles = if self.sms1 { self.regs[6] << 6 | 0x3F } else { 0xFF };
+            let x0 = i32::from(self.vram[table + n * 2]) - if self.regs[0] & 0x08 != 0 { 8 } else { 0 };
+            let mut tile = usize::from(self.vram[table + 1 + n * 2] & tiles) | usize::from(self.regs[6] & 0x04) << 6;
             if size == 16 {
                 tile &= !1;
             }
@@ -586,6 +666,10 @@ impl Vdp {
                 }
                 let x = x as usize;
                 if taken[x] {
+                    // Not under the masked left column.
+                    if x < 8 && self.regs[0] & 0x20 != 0 {
+                        continue;
+                    }
                     first_hit = Some(first_hit.map_or(x, |f| f.min(x)));
                     continue;
                 }
@@ -795,18 +879,24 @@ mod tests {
         v.frame[y * WIDTH + x]
     }
 
+    /// Runs a whole line.
+    fn line(v: &mut Vdp, l: u16) {
+        v.start_line(l);
+        v.draw_up_to(LINE_CYCLES);
+    }
+
     #[test]
     fn the_background_draws_and_scrolls() {
         let mut v = dotted();
-        v.start_line(0);
-        v.start_line(1);
+        line(&mut v, 0);
+        line(&mut v, 1);
         assert_eq!((px(&v, 0, 0), px(&v, 1, 0), px(&v, 8, 0), px(&v, 0, 1)), (0xFF0000, 0, 0xFF0000, 0));
         v.regs[8] = 3;
-        v.start_line(0);
+        line(&mut v, 0);
         assert_eq!((px(&v, 3, 0), px(&v, 0, 0)), (0xFF0000, 0), "scrolled three pixels right");
         v.regs[9] = 1;
-        v.start_line(0);
-        v.start_line(7);
+        line(&mut v, 0);
+        line(&mut v, 7);
         assert_eq!(px(&v, 3, 7), 0xFF0000, "and a line up (the next row's dot)");
     }
 
@@ -820,10 +910,10 @@ mod tests {
             v.vram[0x3F81 + n * 2] = 1;
         }
         v.vram[0x3F09] = 0xD0;
-        v.start_line(10);
+        line(&mut v, 10);
         assert_eq!(px(&v, 100, 10), 0x0000FF);
         v.regs[0] = 0x24;
-        v.start_line(0);
+        line(&mut v, 0);
         assert_eq!((px(&v, 0, 0), px(&v, 8, 0)), (v.colour(16), 0xFF0000), "the left column masked");
         assert_eq!(v.status & 0x60, 0x60, "nine on one line: overflow; overlapping: collision");
     }
@@ -839,7 +929,7 @@ mod tests {
         v.write_data(0x0F); // blue 15
         assert_eq!((v.cram[6], v.cram[7]), (0x0F, 0x0F));
         for l in 0..192 {
-            v.start_line(l);
+            line(&mut v, l);
         }
         let mut out = Vec::new();
         assert_eq!(v.shown(&mut out), (160, 144));
@@ -858,15 +948,15 @@ mod tests {
         v.vram[0x2000] = 0xF4; // white on dark blue
         v.vram[0x0800] = 0xFF; // third 1, name 0, row 0: a full row
         v.vram[0x2800] = 0x6F; // dark red on white
-        v.start_line(0);
+        line(&mut v, 0);
         assert_eq!((px(&v, 0, 0), px(&v, 1, 0)), (0xFFFFFF, 0x5455ED));
-        v.start_line(64);
+        line(&mut v, 64);
         assert_eq!((px(&v, 0, 64), px(&v, 7, 64)), (0xD4524D, 0xD4524D));
         // Text: the border is the backdrop (register 7's low half), the first column starts at 8.
         v.regs = [0x00, 0x50, 0x0E, 0, 0x00, 0, 0, 0xF4, 0, 0, 0, 0, 0, 0, 0, 0];
         v.vram[0x3800] = 1;
         v.vram[8] = 0x80;
-        v.start_line(0);
+        line(&mut v, 0);
         assert_eq!((px(&v, 7, 0), px(&v, 8, 0), px(&v, 9, 0)), (0x5455ED, 0xFFFFFF, 0x5455ED));
     }
 
@@ -875,10 +965,10 @@ mod tests {
         let mut v = Vdp { tms: true, ..Vdp::default() };
         v.regs[1] = 0x40; // graphics I, screen on, nothing drawn: the backdrop
         v.regs[7] = 0x04; // dark blue
-        v.start_line(0);
+        line(&mut v, 0);
         assert_eq!(px(&v, 0, 0), 0x5455ED, "the TMS9918's own dark blue");
         v.sms_tms_colours = true;
-        v.start_line(0);
+        line(&mut v, 0);
         assert_eq!(px(&v, 0, 0), 0x000055, "the Master System's: palette entry $10, blue at level 1 of 3");
     }
 
@@ -889,7 +979,7 @@ mod tests {
         v.regs[7] = 0x01;
         v.cram[17] = 0x30; // border colour: sprite palette entry 1, blue
         for l in 0..v.lines() {
-            v.start_line(l);
+            line(&mut v, l);
         }
         let mut out = Vec::new();
         let (w, h) = v.shown(&mut out);
@@ -902,7 +992,7 @@ mod tests {
         v.pal = true;
         v.border_rows.clear();
         for l in 0..v.lines() {
-            v.start_line(l);
+            line(&mut v, l);
         }
         assert_eq!(v.shown(&mut out), (256, 294), "50 Hz: 54 above, 48 below");
     }
@@ -921,10 +1011,10 @@ mod tests {
         v.sms1 = true;
         v.regs[2] = 0x0E;
         v.vram[0x3800 + 16 * 64] = 0x05; // a blank tile in row 16's first entry
-        v.start_line(128);
+        line(&mut v, 128);
         assert_eq!(px(&v, 0, 128), 0xFF0000, "row 0's tile");
         v.regs[2] = 0x0F;
-        v.start_line(128);
+        line(&mut v, 128);
         assert_eq!(px(&v, 0, 128), 0, "with bit 0 set, row 16 is its own");
     }
 
@@ -940,7 +1030,7 @@ mod tests {
         }
         v.vram[0x3B00 + 24] = 0xD0;
         v.vram[0x1800] = 0xFF; // sprite pattern 0, row 0
-        v.start_line(10);
+        line(&mut v, 10);
         assert_eq!(v.status & 0x5F, 0x40 | 4, "the fifth sprite is number 4");
         assert_eq!((px(&v, 0, 10), px(&v, 80, 10)), (0xFFFFFF, 0x000000), "four drawn, the fifth not");
     }
@@ -957,5 +1047,82 @@ mod tests {
         assert!(v.irq());
         assert_eq!(v.read_status() & 0x80, 0x80);
         assert!(!v.irq());
+    }
+
+    #[test]
+    fn a_colour_changed_part_way_along_a_line_shows_from_there_on() {
+        let mut v = dotted();
+        v.start_line(0);
+        v.draw_up_to(FIRST_PIXEL + 80); // the beam at pixel 120
+        v.cram[3] = 0x0C;
+        v.draw_up_to(LINE_CYCLES);
+        assert_eq!((px(&v, 112, 0), px(&v, 120, 0), px(&v, 248, 0)), (0xFF0000, 0x00FF00, 0x00FF00));
+        // The sideways scroll is taken as the line starts.
+        v.start_line(8);
+        v.draw_up_to(FIRST_PIXEL);
+        v.regs[8] = 4;
+        v.draw_up_to(LINE_CYCLES);
+        assert_eq!((px(&v, 0, 8), px(&v, 4, 8)), (0x00FF00, 0));
+        line(&mut v, 16);
+        assert_eq!((px(&v, 0, 16), px(&v, 4, 16)), (0, 0x00FF00));
+    }
+
+    #[test]
+    fn scrolled_part_of_a_tile_the_fixed_columns_move_with_it_and_nothing_is_ahead_of_the_first() {
+        let mut v = dotted();
+        v.regs[0] = 0x84; // the last eight columns don't scroll down
+        v.regs[8] = 3;
+        v.regs[9] = 1; // so row 0 shows the tiles' second row, but in those columns
+        line(&mut v, 0);
+        assert_eq!((px(&v, 187, 0), px(&v, 195, 0)), (0, 0xFF0000), "column 24 starts at 195, not 192");
+        // Tile 1 a full first row: it does not come round into the three pixels at the left, which
+        // show colour 0, or 16 by a bit of tile $100.
+        v.regs[9] = 0;
+        v.vram[32] = 0xFF;
+        v.cram[16] = 0x30;
+        line(&mut v, 0);
+        assert_eq!((px(&v, 2, 0), px(&v, 3, 0)), (0, 0xFF0000));
+        v.vram[0x2000 + 7 * 4 + 1] = 0x08;
+        line(&mut v, 0);
+        assert_eq!((px(&v, 2, 0), px(&v, 3, 0)), (0x0000FF, 0xFF0000));
+    }
+
+    #[test]
+    fn sprites_meeting_under_the_masked_left_column_do_not_collide() {
+        let mut v = dotted();
+        for n in 0..2 {
+            v.vram[0x3F00 + n] = 9;
+            v.vram[0x3F81 + n * 2] = 1;
+        }
+        v.vram[0x3F02] = 0xD0;
+        v.regs[0] = 0x24;
+        line(&mut v, 10);
+        line(&mut v, 11);
+        assert_eq!(v.status & 0x20, 0);
+        v.regs[0] = 0x04;
+        line(&mut v, 10);
+        line(&mut v, 11);
+        assert_eq!(v.status & 0x20, 0x20);
+    }
+
+    #[test]
+    fn the_first_model_masks_tiles_and_sprites_by_registers_its_successors_ignore() {
+        let mut v = dotted();
+        v.regs[3] = 0x00; // tile 1's own bit only: tile 1 still reads as 1
+        v.regs[4] = 0x00;
+        v.vram[0x3800] = 0x41; // tile $41, blank
+        line(&mut v, 0);
+        assert_eq!(px(&v, 0, 0), 0);
+        v.sms1 = true;
+        line(&mut v, 0);
+        assert_eq!(px(&v, 0, 0), 0xFF0000, "read as tile 1");
+        v.cram[19] = 0x30;
+        v.vram[0x3F00] = 9;
+        v.vram[0x3F01] = 0xD0;
+        v.vram[0x3F80] = 100;
+        v.vram[0x3F81] = 0x41;
+        v.regs[6] = 0xF8;
+        line(&mut v, 10);
+        assert_eq!(px(&v, 100, 10), 0x0000FF, "tile $41 read as 1");
     }
 }

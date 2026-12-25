@@ -357,6 +357,7 @@ impl Core {
 /// A new machine for `rom` as the settings ask.
 unsafe fn machine(rom: Vec<u8>, s: &Settings, path: *const c_char) -> Box<Sms> {
     let console = match s.console {
+        Console::Auto if is_game_gear(&rom, path) && is_sms_mode(&rom) => Console::GameGearSms,
         Console::Auto if is_game_gear(&rom, path) => Console::GameGear,
         Console::Auto if has_extension(path, &[".sc"]) => Console::Sc3000,
         Console::Auto if has_extension(path, &[".sg", ".mv"]) => Console::Sg1000,
@@ -379,8 +380,7 @@ unsafe fn machine(rom: Vec<u8>, s: &Settings, path: *const c_char) -> Box<Sms> {
     let pal = if s.refresh_auto { is_european(path) } else { s.pal };
     m.bus.vdp.pal = pal && !matches!(console, Console::GameGear | Console::GameGearSms);
     if let Some(mapper) = s.mapper {
-        m.bus.mapper = mapper;
-        m.bus.banks = if mapper == crate::bus::Mapper::Codemasters { [0, 1, 0] } else { [0, 1, 2] };
+        m.bus.set_mapper(mapper);
     }
     m
 }
@@ -513,7 +513,8 @@ pub unsafe extern "C" fn retro_load_game(game: *const RetroGameInfo) -> bool {
     }
     let s = env.map(|e| crate::options::read(e)).unwrap_or_default();
     let copy = s.gg_link.then(|| rom.clone());
-    let gg_sms = s.console == Console::GameGearSms;
+    let gg_sms = s.console == Console::GameGearSms
+        || (s.console == Console::Auto && is_game_gear(&rom, (*game).path) && is_sms_mode(&rom));
     let mut m = machine(rom, &s, (*game).path);
     let bios = match (env, s.bios && !m.bus.sg) {
         (Some(e), true) => read_bios(e, m.bus.gg),
@@ -610,7 +611,7 @@ fn power_cycle(m: &mut Box<Sms>) {
     fresh.bus.has_fm = m.bus.has_fm;
     fresh.bus.vdp.pal = pal;
     fresh.bus.vdp.sms1 = m.bus.vdp.sms1;
-    fresh.bus.mapper = mapper;
+    fresh.bus.set_mapper(mapper);
     fresh.bus.cart_ram = cart_ram;
     fresh.rate = m.rate;
     fresh.use_bios(std::mem::take(&mut m.bus.bios));
@@ -671,6 +672,12 @@ unsafe fn is_game_gear(rom: &[u8], path: *const c_char) -> bool {
     [0x7FF0usize, 0x3FF0, 0x1FF0].iter().any(|&at| {
         rom.get(at..at + 16).is_some_and(|h| &h[..8] == b"TMR SEGA" && (5..=7).contains(&(h[15] >> 4)))
     })
+}
+
+/// A Game Gear cartridge that holds the console's Master System pin down, so the game runs as a
+/// Master System's with its picture shrunk to the small screen.
+fn is_sms_mode(rom: &[u8]) -> bool {
+    crate::cart_list::find(rom).is_some_and(|k| k.sms_mode)
 }
 
 /// Where the console's picture starts in the picture handed to the app (the border, or the left

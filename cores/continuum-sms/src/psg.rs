@@ -29,11 +29,15 @@ pub struct Psg {
     latched: u8,
     /// Game Gear stereo: bit n sends channel n to the right, bit n+4 to the left.
     pub stereo: u8,
-    /// The chip's steps (the CPU clock / 16) not yet turned into samples, and the fraction of a
-    /// step the last sample left over.
+    /// The part of a step (the CPU clock / 16) not yet run, and how much of the sample now being
+    /// made is done.
     frac: f64,
     #[serde(default)]
     carry: f64,
+    /// The sample being made: its two sides and the steps in them so far. Saved after the rest of
+    /// the state (sms.rs).
+    #[serde(skip)]
+    pub part: (f32, f32, u32),
     /// Each channel's volume and the whole chip's, percent (settings; not saved).
     #[serde(skip, default = "full")]
     pub chan_vol: [u8; 4],
@@ -54,7 +58,7 @@ fn hundred() -> u8 {
 
 impl Default for Psg {
     fn default() -> Psg {
-        Psg { tone: [0; 4], att: [15; 4], counter: [0; 4], out: [true; 4], lfsr: 0x8000, latched: 0, stereo: 0xFF, frac: 0.0, carry: 0.0, chan_vol: [100; 4], volume: 100, muted: false }
+        Psg { tone: [0; 4], att: [15; 4], counter: [0; 4], out: [true; 4], lfsr: 0x8000, latched: 0, stereo: 0xFF, frac: 0.0, carry: 0.0, part: (0.0, 0.0, 0), chan_vol: [100; 4], volume: 100, muted: false }
     }
 }
 
@@ -129,31 +133,32 @@ impl Psg {
     /// Runs `cpu_cycles` of the chip and appends the stereo samples they make at `rate`, for a
     /// CPU clock of `cpu_hz`.
     pub fn run(&mut self, cpu_cycles: u32, cpu_hz: f64, rate: u32, out: &mut Vec<i16>) {
-        let per_sample = cpu_hz / 16.0 / f64::from(rate);
+        // How much of a sample one of the chip's steps covers.
+        let step = f64::from(rate) * 16.0 / cpu_hz;
         self.frac += f64::from(cpu_cycles) / 16.0;
-        while self.frac >= per_sample {
-            self.frac -= per_sample;
-            // Each sample covers four or five of the chip's steps, so that over a second they
-            // add up to exactly the chip's clock; averaged, so high tones do not alias into noise.
-            self.carry += per_sample;
-            let n = self.carry.floor() as u32;
-            self.carry -= f64::from(n);
-            let (mut l, mut r) = (0.0f32, 0.0f32);
-            for _ in 0..n {
-                self.clock();
-                for ch in 0..4 {
-                    let v = self.channel(ch);
-                    if self.stereo & (0x10 << ch) != 0 {
-                        l += v;
-                    }
-                    if self.stereo & (1 << ch) != 0 {
-                        r += v;
-                    }
+        while self.frac >= 1.0 {
+            self.frac -= 1.0;
+            self.clock();
+            for ch in 0..4 {
+                let v = self.channel(ch);
+                if self.stereo & (0x10 << ch) != 0 {
+                    self.part.0 += v;
+                }
+                if self.stereo & (1 << ch) != 0 {
+                    self.part.1 += v;
                 }
             }
-            let k = if self.muted { 0.0 } else { 8191.0 / n.max(1) as f32 * f32::from(self.volume) / 100.0 };
-            out.push((l * k) as i16);
-            out.push((r * k) as i16);
+            self.part.2 += 1;
+            // Each sample covers four or five of the chip's steps, so that over a second they
+            // add up to exactly the chip's clock; averaged, so high tones do not alias into noise.
+            self.carry += step;
+            if self.carry >= 1.0 {
+                self.carry -= 1.0;
+                let (l, r, n) = std::mem::take(&mut self.part);
+                let k = if self.muted { 0.0 } else { 8191.0 / n as f32 * f32::from(self.volume) / 100.0 };
+                out.push((l * k) as i16);
+                out.push((r * k) as i16);
+            }
         }
     }
 }

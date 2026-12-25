@@ -16,6 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cheats::Cheats;
+use crate::eeprom::{self, Eeprom};
 use crate::fm::Fm;
 use crate::peripherals::{self, Device, Port};
 use crate::psg::Psg;
@@ -42,12 +43,45 @@ pub enum Mapper {
     /// $A000, or two at a time by $FFFE and $FFFF, whose bit 6 also reverses the bits of every
     /// byte read from them.
     Janggun,
+    /// Sega's banking with a 93C46 save chip at $8000 in place of cartridge RAM, switched in by
+    /// bit 3 of $FFFC (the Game Gear's baseball games).
+    Eeprom,
+    /// No banking at all: the first 48 KiB, as it is.
+    Flat,
+    /// Hi-Com's collections: $FFFF picks 32 KiB for the bottom, the first 16 KiB stay at $8000.
+    HiCom,
+    /// HES's 4 PAK All Action: $3FFE, $7FFF and $BFFF pick the slots, the first also moving the
+    /// third within the cartridge's four games.
+    FourPak,
+    /// A Korean 188-game collection: a write to $2000-$3FFF picks 32 KiB for $4000, upside down.
+    Korean188,
+    /// SG-1000 cartridges with RAM of their own: 8 KiB at $2000 and 1 KiB in place of the
+    /// console's (DahJee's type A), or 8 KiB in place of the console's (type B).
+    DahjeeA,
+    DahjeeB,
+    /// 8 KiB of RAM at $8000 (The Castle), or 2 KiB seen four times (Othello).
+    CartRam8,
+    CartRam2,
 }
 
 impl Mapper {
+    /// The three slots' banks as the cartridge starts.
+    pub fn first_banks(self) -> [u8; 3] {
+        match self {
+            Mapper::Codemasters | Mapper::HiCom => [0, 1, 0],
+            Mapper::FourPak => [0, 0, 0],
+            _ => [0, 1, 2],
+        }
+    }
+
     /// Codemasters cartridges carry their own header at $7FE0, whose checksum at $7FE6 and its
     /// complement at $7FE8 add up to $10000 (the way Gearsystem and Genesis Plus GX tell them).
+    ///
+    /// The unusual ones come from a list by their contents (cart_list.rs).
     pub fn detect(rom: &[u8]) -> Mapper {
+        if let Some(known) = crate::cart_list::find(rom) {
+            return known.mapper;
+        }
         let word = |a: usize| rom.get(a..a + 2).map_or(0u32, |b| u32::from(b[0]) | u32::from(b[1]) << 8);
         if rom.len() >= 0x8000 && word(0x7FE6) != 0 && word(0x7FE6) + word(0x7FE8) == 0x10000 {
             Mapper::Codemasters
@@ -80,6 +114,21 @@ pub struct Bus {
     pub banks8: [u8; 4],
     #[serde(default)]
     pub reversed8: [bool; 4],
+    /// The save chip of an `Eeprom` cartridge; its memory is the start of `cart_ram`. Like the
+    /// other fields marked "carried beside", saved after the rest of the state (sms.rs).
+    #[serde(skip)]
+    pub eeprom: Eeprom,
+    /// `FourPak`'s $3FFE and $BFFF as written, `Korean188`'s one register: carried beside.
+    #[serde(skip)]
+    pub pak: [u8; 2],
+    /// The sound made so far in the line now running, and up to which of its cycles: the sound
+    /// chips are run up to each write, so a change lands where the game made it.
+    #[serde(skip)]
+    pub sound: Vec<i16>,
+    #[serde(skip)]
+    pub sound_to: u32,
+    #[serde(skip)]
+    pub sound_rate: u32,
     /// Port $3E. Bit 6 off: the cartridge answers; bit 4 off: work RAM answers.
     pub mem_ctrl: u8,
     pub vdp: Vdp,
@@ -186,6 +235,11 @@ impl Bus {
             mapper: Mapper::Sega,
             banks8: natural8(),
             reversed8: [false; 4],
+            eeprom: Eeprom::default(),
+            pak: [0; 2],
+            sound: Vec::new(),
+            sound_to: 0,
+            sound_rate: 48_000,
             // As a Master System's start-up file leaves it for a cartridge: the cartridge and
             // work RAM on, the BIOS, card and expansion slots off.
             mem_ctrl: 0xAB,
@@ -215,6 +269,29 @@ impl Bus {
             console_stop: false,
             cheats: Cheats::default(),
         }
+    }
+
+    /// Puts a cartridge's own wiring in place, as it is when the console is switched on.
+    pub fn set_mapper(&mut self, mapper: Mapper) {
+        self.mapper = mapper;
+        self.banks = mapper.first_banks();
+        if mapper == Mapper::Eeprom {
+            // A new chip is all ones; a save the player has is loaded over this.
+            self.cart_ram[..eeprom::SIZE].fill(0xFF);
+        }
+    }
+
+    /// Runs the sound chips up to `cycle` of the line now running (at most its end).
+    pub fn sound_up_to(&mut self, cycle: u32) {
+        let to = cycle.min(crate::vdp::LINE_CYCLES);
+        if to <= self.sound_to {
+            return;
+        }
+        let hz = if self.vdp.pal { crate::sms::CPU_HZ_PAL } else { crate::sms::CPU_HZ_NTSC };
+        let start = self.sound.len();
+        self.psg.run(to - self.sound_to, hz, self.sound_rate, &mut self.sound);
+        self.fm.mix_into(self.sound_rate, &mut self.sound[start..]);
+        self.sound_to = to;
     }
 
     /// Port $DD: the second pad's buttons, then the two TH pins. An export console reads back
@@ -256,6 +333,7 @@ impl Bus {
         if line >= i32::from(self.vdp.height()) || (line - ay).abs() > peripherals::PHASER_LINES {
             return false;
         }
+        self.vdp.draw_up_to(self.line_cycle + IO_OFFSET);
         let h = self.vdp.h_counter(self.line_cycle + IO_OFFSET);
         let beam = 2 * i32::from(h);
         if h > 0x93 || beam < ax || beam > ax + peripherals::PHASER_WIDTH {
@@ -320,6 +398,11 @@ impl Bus {
         self.vdp.set_game_gear();
     }
 
+    /// An SG-1000's 1 KiB of work RAM, or the 8 KiB DahJee's type B cartridge puts in its place.
+    fn sg_ram_mask(&self) -> u16 {
+        if self.mapper == Mapper::DahjeeB { 0x1FFF } else { 0x3FF }
+    }
+
     fn rom_at(&self, bank: u8, offset: u16) -> u8 {
         if self.rom.is_empty() {
             return 0xFF;
@@ -370,8 +453,19 @@ impl Bus {
 
     /// The cartridge's own byte at `addr` (below $C000), through its mapper.
     fn cartridge(&self, addr: u16) -> u8 {
-        if self.sg {
+        match (self.mapper, addr) {
+            (Mapper::DahjeeA, 0x2000..=0x3FFF) => return self.cart_ram[usize::from(addr & 0x1FFF)],
+            (Mapper::CartRam8, 0x8000..=0x9FFF) => return self.cart_ram[usize::from(addr & 0x1FFF)],
+            (Mapper::CartRam2, 0x8000..=0x9FFF) => return self.cart_ram[usize::from(addr & 0x7FF)],
+            (Mapper::Eeprom, 0x8000) if self.eeprom.on => return self.eeprom.read(),
+            _ => {}
+        }
+        if self.sg || self.mapper == Mapper::Flat {
             return self.rom.get(usize::from(addr)).copied().unwrap_or(0xFF);
+        }
+        if self.mapper == Mapper::Korean188 && addr >= 0x4000 {
+            let at = usize::from(self.pak[0] ^ 0x1F) * 0x2000 + usize::from(addr - 0x4000);
+            return self.rom.get(at % self.rom.len().max(1)).copied().unwrap_or(0xFF);
         }
         if self.mapper == Mapper::Codemasters && (0xA000..0xC000).contains(&addr) && self.banks[1] & 0x80 != 0 {
             return self.cart_ram[usize::from(addr - 0xA000)];
@@ -390,7 +484,7 @@ impl Bus {
             };
         }
         match addr {
-            0x0000..=0x03FF if self.mapper == Mapper::Sega => self.rom.get(usize::from(addr)).copied().unwrap_or(0xFF),
+            0x0000..=0x03FF if matches!(self.mapper, Mapper::Sega | Mapper::Eeprom) => self.rom.get(usize::from(addr)).copied().unwrap_or(0xFF),
             0x0000..=0x3FFF => self.rom_at(self.banks[0], addr),
             0x4000..=0x7FFF => self.rom_at(self.banks[1], addr - 0x4000),
             _ if self.ram_ctrl & 0x08 != 0 && self.mapper == Mapper::Sega => {
@@ -414,7 +508,7 @@ impl z80::Bus for Bus {
             return if self.cheats.genie.is_empty() { v } else { self.cheats.read(addr, v) };
         }
         if self.sg && addr >= 0xC000 {
-            return self.ram[usize::from(addr & 0x3FF)];
+            return self.ram[usize::from(addr & self.sg_ram_mask())];
         }
         if addr >= 0xC000 {
             if self.mem_ctrl & 0x10 != 0 {
@@ -443,8 +537,16 @@ impl z80::Bus for Bus {
         }
         if self.sg {
             if addr >= 0xC000 {
-                self.ram[usize::from(addr & 0x3FF)] = v;
+                let at = addr & self.sg_ram_mask();
+                self.ram[usize::from(at)] = v;
+                return;
             }
+            let at = match (self.mapper, addr) {
+                (Mapper::DahjeeA, 0x2000..=0x3FFF) | (Mapper::CartRam8, 0x8000..=0x9FFF) => addr & 0x1FFF,
+                (Mapper::CartRam2, 0x8000..=0x9FFF) => addr & 0x7FF,
+                _ => return,
+            };
+            self.cart_ram[usize::from(at)] = v;
             return;
         }
         match (self.mapper, addr) {
@@ -481,7 +583,45 @@ impl z80::Bus for Bus {
                 }
                 return;
             }
-            (Mapper::Codemasters | Mapper::Korean | Mapper::Msx | Mapper::Nemesis | Mapper::Janggun, 0xFFFC..=0xFFFF) => {
+            (Mapper::Eeprom, 0x8000) => {
+                if self.eeprom.on && self.eeprom.write(v, &mut self.cart_ram) {
+                    self.cart_ram_used = true;
+                }
+                return;
+            }
+            (Mapper::Eeprom, 0xFFFC) => {
+                self.eeprom.control(v);
+                if self.mem_ctrl & 0x10 == 0 {
+                    self.ram[usize::from(addr & 0x1FFF)] = v;
+                }
+                return;
+            }
+            (Mapper::HiCom, 0xFFFF) => {
+                self.banks[0] = v << 1;
+                self.banks[1] = v << 1 | 1;
+                if self.mem_ctrl & 0x10 == 0 {
+                    self.ram[usize::from(addr & 0x1FFF)] = v;
+                }
+                return;
+            }
+            (Mapper::FourPak, 0x3FFE | 0x7FFF | 0xBFFF) => {
+                match addr {
+                    0x3FFE => {
+                        self.pak[0] = v;
+                        self.banks[0] = v;
+                    }
+                    0x7FFF => self.banks[1] = v,
+                    _ => self.pak[1] = v,
+                }
+                self.banks[2] = (self.pak[0] & 0x30).wrapping_add(self.pak[1]);
+                return;
+            }
+            (Mapper::Korean188, 0x2000..=0x3FFF) => {
+                self.pak[0] = v;
+                return;
+            }
+            // The rest have none of Sega's registers.
+            (mapper, 0xFFFC..=0xFFFF) if !matches!(mapper, Mapper::Sega | Mapper::Eeprom) => {
                 if self.mem_ctrl & 0x10 == 0 {
                     self.ram[usize::from(addr & 0x1FFF)] = v;
                 }
@@ -580,6 +720,7 @@ impl z80::Bus for Bus {
             _ => {}
         }
         if self.has_fm && (0xF0..=0xF2).contains(&p) {
+            self.sound_up_to(self.line_cycle + IO_OFFSET);
             match p {
                 0xF0 => self.fm.write_addr(v),
                 0xF1 => self.fm.write_data(v),
@@ -595,6 +736,7 @@ impl z80::Bus for Bus {
         }
         if self.gg && p < 7 {
             if p == 6 {
+                self.sound_up_to(self.line_cycle + IO_OFFSET);
                 self.psg.stereo = v;
             } else if (1..=5).contains(&p) {
                 let now = self.now();
@@ -634,9 +776,18 @@ impl z80::Bus for Bus {
                     }
                 }
             }
-            0x40 | 0x41 => self.psg.write(v),
-            0x80 => self.vdp.write_data(v),
-            0x81 => self.vdp.write_control(v),
+            0x40 | 0x41 => {
+                self.sound_up_to(self.line_cycle + IO_OFFSET);
+                self.psg.write(v);
+            }
+            0x80 => {
+                self.vdp.draw_up_to(self.line_cycle + IO_OFFSET);
+                self.vdp.write_data(v);
+            }
+            0x81 => {
+                self.vdp.draw_up_to(self.line_cycle + IO_OFFSET);
+                self.vdp.write_control(v);
+            }
             _ => {}
         }
     }
@@ -856,5 +1007,99 @@ mod tests {
         assert_eq!(b.read(0x8123), 0x5A, "BASIC's RAM on the cartridge");
         b.write(0xC001, 0x11);
         assert_eq!(b.read(0xC801), 0x11, "2 KiB of work RAM, seen again");
+    }
+
+    /// Cartridges whose every 16 KiB bank is full of its own number.
+    fn wired(banks: usize, mapper: Mapper) -> Bus {
+        let mut b = Bus::new(rom(banks));
+        b.set_mapper(mapper);
+        b
+    }
+
+    fn slots(b: &mut Bus) -> (u8, u8, u8) {
+        (b.read(0x0000), b.read(0x4000), b.read(0x8000))
+    }
+
+    #[test]
+    fn the_collections_pick_their_games_their_own_ways() {
+        let mut b = wired(16, Mapper::HiCom);
+        assert_eq!(slots(&mut b), (0, 1, 0));
+        b.write(0xFFFF, 3);
+        assert_eq!((slots(&mut b), b.read(0xFFFF)), ((6, 7, 0), 3));
+
+        let mut b = wired(64, Mapper::FourPak);
+        assert_eq!(slots(&mut b), (0, 0, 0));
+        b.write(0xBFFF, 2);
+        b.write(0x7FFF, 5);
+        b.write(0x3FFE, 0x21);
+        assert_eq!(slots(&mut b), (0x21, 5, 0x22), "the third slot moves with the first's game");
+        b.write(0xFFFF, 1);
+        assert_eq!(slots(&mut b).2, 0x22, "Sega's registers do nothing");
+
+        let mut b = wired(64, Mapper::Korean188);
+        b.write(0x2000, 0x1F ^ 6); // 8 KiB bank 6
+        assert_eq!(slots(&mut b), (0, 3, 4));
+
+        let mut b = wired(3, Mapper::Flat);
+        b.write(0xFFFF, 0);
+        assert_eq!(slots(&mut b), (0, 1, 2));
+    }
+
+    #[test]
+    fn sg_1000_cartridges_with_their_own_ram() {
+        let sg = |mapper| {
+            let mut b = wired(3, mapper);
+            b.set_sg1000();
+            b
+        };
+        let mut b = sg(Mapper::DahjeeA);
+        b.write(0x2005, 0x5A);
+        b.write(0xC005, 0x66);
+        assert_eq!((b.read(0x2005), b.read(0x1005), b.read(0xC405)), (0x5A, 0, 0x66));
+        let mut b = sg(Mapper::DahjeeB);
+        b.write(0xC005, 0x66);
+        assert_eq!((b.read(0xC405), b.read(0xE005)), (0, 0x66), "8 KiB, not 1");
+        let mut b = sg(Mapper::CartRam8);
+        b.write(0x9005, 0x5A);
+        assert_eq!((b.read(0x9005), b.read(0x8805), b.read(0xA000)), (0x5A, 0, 2));
+        let mut b = sg(Mapper::CartRam2);
+        b.write(0x8005, 0x5A);
+        assert_eq!(b.read(0x8805), 0x5A);
+    }
+
+    #[test]
+    fn a_baseball_cartridge_keeps_its_save_in_its_chip() {
+        let mut b = wired(16, Mapper::Eeprom);
+        assert_eq!(b.cart_ram[..crate::eeprom::SIZE], [0xFF; crate::eeprom::SIZE]);
+        b.write(0xFFFF, 4);
+        assert_eq!(b.read(0x8000), 4, "the cartridge until the chip is switched in");
+        b.write(0xFFFC, 0x08);
+        // Unlock, then write $1234 to word 1.
+        for (bits, n) in [(0b100_11_0000u32, 9u32), (0b101_000001 << 16 | 0x1234, 25)] {
+            for i in (0..n).rev() {
+                let d = (bits >> i & 1) as u8;
+                b.write(0x8000, 4 | d);
+                b.write(0x8000, 6 | d);
+            }
+            b.write(0x8000, 0);
+        }
+        assert_eq!((b.cart_ram[2], b.cart_ram[3], b.cart_ram_used), (0x34, 0x12, true));
+        assert_eq!((b.read(0x8000) & 1, b.read(0x8001)), (1, 4), "ready; the cartridge beside it");
+    }
+
+    #[test]
+    fn a_volume_change_part_way_through_a_line_is_heard_there() {
+        // A steady high output (tone period 0) whose volume a game steps to play a sample.
+        let mut b = Bus::new(rom(2));
+        b.output(0x7F, 0x80);
+        b.output(0x7F, 0x00);
+        b.output(0x7F, 0x9F);
+        b.line_cycle = 114 - IO_OFFSET;
+        b.output(0x7F, 0x90);
+        b.sound_up_to(crate::vdp::LINE_CYCLES);
+        let left: Vec<i16> = b.sound.chunks(2).map(|p| p[0]).collect();
+        assert_eq!(left.len(), 3);
+        assert_eq!(left[0], 0);
+        assert!(left[1] > 0 && left[2] > left[1], "{left:?}");
     }
 }

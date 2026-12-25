@@ -17,7 +17,9 @@
 pub mod z80;
 
 pub mod bus;
+pub mod cart_list;
 pub mod cheats;
+pub mod eeprom;
 pub mod fm;
 pub mod libretro;
 pub mod link;
