@@ -1,150 +1,115 @@
 //! The TIA as the 7800 uses it: its two sound channels, and its input ports (the joystick
 //! buttons). The 7800 never shows the TIA's own picture; MARIA draws everything.
 //!
-//! The sound is the TIA's own circuit, clocked at the colour clock / 114 (31.4 kHz on NTSC):
-//! each channel divides that clock by AUDF+1 (and by 3 more in the AUDC modes that say so), then
-//! steps the source AUDC picks: a pure tone, the 4-bit, 5-bit or 9-bit polynomial counters, the
-//! divide-by-31 pattern, or a combination. Its output is AUDV while its bit is high. This follows
-//! the TIA's published behaviour as Ron Fries' measurements describe it, which is what MAME 0.289
-//! plays, so a sample made here is the sample MAME makes (tests/tia_mame.rs).
+//! The sound is the TIA's own circuit, clocked twice a line (31.4 kHz on NTSC). Each channel is a
+//! divider that comes round every AUDF+1 clocks, and two shift registers it steps: a 5-bit one that
+//! makes the noise and a 4-bit one whose last bit is the output. AUDC picks what each register
+//! feeds back into itself (its high two bits for the 4-bit one, whose bits go round inverted) and
+//! when the 4-bit one is allowed to step (its low two bits), and every one of the TIA's sixteen
+//! sounds comes out of those two choices. The output bit switches AUDV on and off directly, so a new
+//! volume is heard at once, also in the middle of a long low note, and a change of sound carries on
+//! from where the registers stand. This is what the chip's schematics show; Stella, which is checked
+//! against real consoles, plays the same (tests/tia_stella.rs).
 
 use serde::{Deserialize, Serialize};
 
-const POLY4: usize = 15;
-const POLY5: usize = 31;
-const POLY9: usize = 511;
+/// `Channel::latches`: the divider came round on the clock before.
+const STEP: u16 = 1;
+/// The bit the 5-bit register takes in on its next step.
+const NOISE_IN: u16 = 2;
+/// The 5-bit register's last bit, as it was when the feedback was latched.
+const NOISE_BIT: u16 = 4;
+/// The 4-bit register sits its next step out.
+const HOLD: u16 = 8;
 
-/// The divide-by-31 pattern: high for 13 of its 31 steps' worth of edges (two edges a cycle).
-const DIV31: [u8; POLY5] = {
-    let mut t = [0u8; POLY5];
-    t[1] = 1;
-    t[19] = 1;
-    t
-};
-
-/// A polynomial counter's output sequence, from all bits set, one bit per step.
-const fn poly<const N: usize>(size: u32, f0: u32, f1: u32) -> [u8; N] {
-    let mut out = [0u8; N];
-    let mut x: u32 = (1 << size) - 1;
-    let mut i = 0;
-    while i < N {
-        let b0 = (x >> (size - f0)) & 1;
-        let b1 = (x >> (size - f1)) & 1;
-        out[i] = (x & 1) as u8;
-        x = (x >> 1) | ((b0 ^ b1) << (size - 1));
-        i += 1;
-    }
-    out
-}
-
-static BIT4: [u8; POLY4] = poly::<POLY4>(4, 4, 3);
-static BIT5: [u8; POLY5] = poly::<POLY5>(5, 5, 3);
-static BIT9: [u8; POLY9] = poly::<POLY9>(9, 9, 5);
-
+/// One channel. The fields keep the order and sizes save states have had from the start.
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Channel {
     audc: u8,
     audf: u8,
     audv: u8,
+    /// The level now: AUDV while the output bit is high.
     out: u8,
-    p4: u8,
-    p5: u8,
-    p9: u16,
-    div_cnt: u16,
-    div_max: u16,
-    div3_cnt: u8,
+    /// The 4-bit register, its last bit the output.
+    pulse: u8,
+    /// The 5-bit register.
+    noise: u8,
+    unused: u16,
+    divider: u16,
+    latches: u16,
+    unused2: u8,
 }
 
 impl Channel {
-    fn new() -> Self {
-        Channel { div3_cnt: 3, ..Default::default() }
-    }
-
-    /// What a write to AUDC, AUDF or AUDV changes: the divider's period, and for the two
-    /// "always on" modes the output itself.
+    /// What a write to one of its registers changes at once: only the volume is heard straight away.
     fn changed(&mut self) {
-        let max = if self.audc == 0x00 || self.audc == 0x0B {
-            self.out = self.audv;
-            0
-        } else {
-            let mut n = self.audf as u16 + 1;
-            if self.audc & 0x0C == 0x0C && self.audc != 0x0F {
-                n *= 3;
-            }
-            n
-        };
-        if max != self.div_max {
-            self.div_max = max;
-            // A channel that was or becomes "always on" restarts its divider; otherwise the
-            // current period runs out first.
-            if self.div_cnt == 0 || max == 0 {
-                self.div_cnt = max;
-            }
-        }
+        self.out = if self.pulse & 1 != 0 { self.audv } else { 0 };
     }
 
     /// One TIA sound clock.
     fn clock(&mut self) {
-        if self.div_cnt > 1 {
-            self.div_cnt -= 1;
+        // On the clock after a step, the circuit works out what the next one will do.
+        if self.latches & STEP != 0 {
+            self.latches = self.next_step();
+        }
+        self.divider &= 0x1F;
+        let round = self.divider == self.audf as u16;
+        // The divider is five bits: with AUDF lowered under it, it runs on to the end first.
+        self.divider = if round { 0 } else { (self.divider + 1) & 0x1F };
+        if !round {
+            self.latches &= !STEP;
             return;
         }
-        if self.div_cnt == 0 {
-            return;
+        self.latches |= STEP;
+        let pulse = self.pulse;
+        let low3 = pulse & 7;
+        // The 4-bit register's new top bit.
+        let high = match self.audc >> 2 {
+            // Its own noise: the last two bits differ, except in the one state it could stick in.
+            // With the low bits of AUDC zero it fills with ones instead: a steady output.
+            0 => self.audc & 3 != 0 && pulse != 0b1010 && (low3 & 3 == 1 || low3 & 3 == 2),
+            // Divide by two: the top bit's complement.
+            1 => pulse < 8,
+            // The 5-bit register's noise.
+            2 => self.latches & NOISE_BIT == 0,
+            // Divide by six.
+            _ => pulse & 2 == 0 && pulse & 0b1100 != 0,
+        };
+        self.noise = (self.noise >> 1) | if self.latches & NOISE_IN != 0 { 0x10 } else { 0 };
+        if self.latches & HOLD == 0 {
+            self.pulse = ((high as u8) << 3) | (7 ^ (pulse >> 1));
         }
-        let prev5 = BIT5[self.p5 as usize];
-        self.div_cnt = self.div_max;
-        self.p5 = ((self.p5 as usize + 1) % POLY5) as u8;
-        let b5 = BIT5[self.p5 as usize];
-        let c = self.audc;
-        let tick = c & 0x02 == 0
-            || (c & 0x01 == 0 && DIV31[self.p5 as usize] != 0)
-            || (c & 0x01 == 1 && b5 != 0)
-            || (c == 0x0F && b5 != prev5);
-        if !tick {
-            return;
-        }
-        if c & 0x04 != 0 {
-            if c == 0x0F {
-                if b5 != prev5 {
-                    self.div3_cnt -= 1;
-                    if self.div3_cnt == 0 {
-                        self.div3_cnt = 3;
-                        self.toggle();
-                    }
-                }
-            } else {
-                self.toggle();
-            }
-        } else if c & 0x08 != 0 {
-            if c == 0x08 {
-                self.p9 = ((self.p9 as usize + 1) % POLY9) as u16;
-                self.out = if BIT9[self.p9 as usize] != 0 { self.audv } else { 0 };
-            } else if c & 0x02 != 0 {
-                self.out = if self.out != 0 || c & 0x01 != 0 { 0 } else { self.audv };
-            } else {
-                self.out = if b5 != 0 { self.audv } else { 0 };
-            }
-        } else {
-            self.p4 = ((self.p4 as usize + 1) % POLY4) as u8;
-            self.out = if BIT4[self.p4 as usize] != 0 { self.audv } else { 0 };
-        }
+        self.changed();
     }
 
-    fn toggle(&mut self) {
-        self.out = if self.out != 0 { 0 } else { self.audv };
+    /// The latches for the next step, from where the two registers stand now.
+    fn next_step(&self) -> u16 {
+        let bit = self.noise & 1 != 0;
+        let (hold, noise_in) = match self.audc & 3 {
+            // The 4-bit register steps every time, and the two together make the 9-bit noise
+            // (which the first sound of all, AUDC 0, never lets run: it fills with ones).
+            0 => {
+                let both_stuck = self.noise == 0 && self.pulse == 0b1010;
+                (false, self.audc == 0 || both_stuck || (self.pulse & 1 != 0) != bit)
+            }
+            low => {
+                let hold = match low {
+                    1 => false,
+                    // Twice in the 5-bit register's 31 steps.
+                    2 => self.noise >> 1 != 1,
+                    // Only while its last bit is high.
+                    _ => !bit,
+                };
+                (hold, self.noise == 0 || (self.noise & 4 != 0) != bit)
+            }
+        };
+        STEP | if noise_in { NOISE_IN } else { 0 } | if bit { NOISE_BIT } else { 0 } | if hold { HOLD } else { 0 }
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct TiaSound {
     ch: [Channel; 2],
-}
-
-impl Default for TiaSound {
-    fn default() -> Self {
-        TiaSound { ch: [Channel::new(), Channel::new()] }
-    }
 }
 
 impl TiaSound {
@@ -172,6 +137,11 @@ impl TiaSound {
     pub fn clock(&mut self) -> u8 {
         self.ch[0].clock();
         self.ch[1].clock();
+        self.level()
+    }
+
+    /// The two channels' levels added, as they are now.
+    pub fn level(&self) -> u8 {
         self.ch[0].out + self.ch[1].out
     }
 

@@ -34,6 +34,8 @@ const SLOW_CYCLE: u64 = 6;
 const YM_SAMPLE: u64 = 32 * CYCLE;
 /// DMA starts seven processor cycles after the line begins.
 const DMA_START: u64 = 7 * CYCLE;
+/// The picture's first dot comes this many MARIA clocks into the line; a dot is one clock.
+const FIRST_DOT: u64 = LINE_CLOCKS - WIDTH as u64;
 /// The Souper board's music player makes 48,000 samples a second on its own clock.
 const BUP_RATE: u64 = crate::coretone::RENDER_RATE as u64;
 
@@ -193,6 +195,10 @@ pub struct Sys {
     line_start: u64,
     /// Slow 1.19 MHz cycles for the TIA and the RIOT, as the real board has.
     pub slow_io: bool,
+    /// Draws each line in one go when its DMA starts, as MAME 0.289 does (for the tests against
+    /// it); otherwise the beam draws it dot by dot while the program runs, as on the console.
+    #[serde(skip)]
+    pub whole_lines: bool,
     // ---- sound ----
     /// The TIA's sound clock as a fraction of MARIA clocks: `tia_num / tia_den` per step.
     tia_num: u64,
@@ -234,6 +240,12 @@ pub struct Sys {
     /// Every TIA sound step's level (for the tests against MAME), when switched on.
     #[serde(skip)]
     pub tia_log: Option<Vec<u8>>,
+    /// Every write to the TIA's sound registers, likewise: (sound steps made before it, register,
+    /// value).
+    #[serde(skip)]
+    pub tia_writes: Option<Vec<(u64, u8, u8)>>,
+    #[serde(skip)]
+    tia_steps: u64,
     /// Every POKEY clock's level (the four channels added), likewise.
     #[serde(skip)]
     pub pokey_log: Option<Vec<u8>>,
@@ -287,6 +299,7 @@ impl Sys {
             paddle_start: 0,
             line_start: 0,
             slow_io: false,
+            whole_lines: false,
             tia_num: 228,
             tia_den: 1,
             tia_next: 228,
@@ -310,6 +323,8 @@ impl Sys {
             out_last: 0,
             out_rate: 48_000,
             tia_log: None,
+            tia_writes: None,
+            tia_steps: 0,
             pokey_log: None,
             pokey_writes: None,
             ym_log: None,
@@ -447,6 +462,7 @@ impl Sys {
                 if let Some(log) = self.tia_log.as_mut() {
                     log.push(self.tia_level);
                 }
+                self.tia_steps += 1;
                 self.tia_next += self.tia_num;
             }
             if next == pokey_at {
@@ -568,8 +584,16 @@ impl Sys {
         }
     }
 
+    /// The picture's line drawn as far as the beam is at `at`.
+    fn draw_to(&mut self, at: u64) {
+        let dots = at.saturating_sub(self.line_start + FIRST_DOT).min(WIDTH as u64) as usize;
+        let row = self.line as usize * WIDTH;
+        self.maria.draw(dots, &mut self.screen[row..row + WIDTH]);
+    }
+
     fn start_line(&mut self) {
         let at = self.next_line;
+        self.draw_to(at);
         self.sound_to(at);
         self.line_start = at;
         self.line += 1;
@@ -593,17 +617,15 @@ impl Sys {
     fn dma(&mut self, at: u64) {
         let lines = self.region.lines();
         let line = self.line;
-        let row_start = line as usize * WIDTH;
         let mut maria = std::mem::take(&mut self.maria);
-        let mut row = [0u8; WIDTH];
         let res = {
             let me = &*self;
             let mut mem = |a: u16| me.dma_peek(a);
-            maria.line(line, lines, &mut mem, &mut row)
+            maria.line(line, lines, &mut mem)
         };
         self.maria = maria;
-        if line > 15 && line < lines - 5 {
-            self.screen[row_start..row_start + WIDTH].copy_from_slice(&row);
+        if self.whole_lines {
+            self.draw_to(self.next_line);
         }
         if res.overrun {
             self.halted = true;
@@ -735,7 +757,14 @@ impl Sys {
             }
         }
         self.sound_to(self.now);
+        if let Some(log) = self.tia_writes.as_mut() {
+            if (0x15..=0x1A).contains(&(offset & 0x1F)) {
+                log.push((self.tia_steps, offset & 0x1F, v));
+            }
+        }
         self.tia.write(offset, v);
+        // A new volume is heard at once, not from the next sound clock.
+        self.tia_level = self.tia.level();
     }
 
     fn pa_in(&self) -> u8 {
@@ -849,6 +878,8 @@ impl Sys {
         match addr {
             0x0000..=0x001F | 0x0100..=0x011F | 0x0200..=0x021F | 0x0300..=0x031F => self.tia_write(addr as u8, v),
             0x0020..=0x003F | 0x0120..=0x013F | 0x0220..=0x023F | 0x0320..=0x033F => {
+                // What the beam has drawn keeps its colours; the write counts from the cycle's end.
+                self.draw_to(self.now + CYCLE);
                 if self.maria.write(addr as u8, v) {
                     self.halted = true;
                 }
@@ -910,6 +941,14 @@ impl Sys {
         }
     }
 
+    /// A slow cycle holds the processor's clock, and a POKEY on the cartridge runs on that clock.
+    fn stretch_pokey(&mut self, len: u64) {
+        if len > CYCLE && self.has_pokey() {
+            self.sound_to(self.now - (len - CYCLE));
+            self.pokey_next += len - CYCLE;
+        }
+    }
+
     fn cycle_len(&self, addr: u16) -> u64 {
         if self.slow_io && Self::is_slow(addr) {
             SLOW_CYCLE
@@ -925,6 +964,7 @@ impl Bus for Sys {
         self.catch_up(len);
         let v = self.read_mem(addr);
         self.now += len;
+        self.stretch_pokey(len);
         v
     }
 
@@ -933,6 +973,7 @@ impl Bus for Sys {
         self.catch_up(len);
         self.write_mem(addr, value);
         self.now += len;
+        self.stretch_pokey(len);
     }
 
     /// The 7800 itself drives nothing onto the processor's IRQ line; a cartridge whose header says

@@ -87,8 +87,8 @@ const SPECS: &[Spec] = &[
      c"Extra memory and an FM music chip, for the games made for it. Changes apply at the next start.",
      &[(c"auto", c"Auto"), (c"on", c"Every game"), (c"off", c"Off")], c"auto"),
     (c"system", c"catari_slow_io", c"Slow chip access",
-     c"The console slows down to talk to its sound and controller chips; light gun games need it.",
-     &[(c"auto", c"Auto (light gun games)"), (c"on", c"Always, like the console"), (c"off", c"Never")], c"auto"),
+     c"The console slows down to talk to its sound and controller chips. Off runs those moments at full speed.",
+     &[(c"on", c"Like the console"), (c"auto", c"Light gun games only"), (c"off", c"Never")], c"on"),
     (c"video", c"catari_palette", c"Colours",
      c"Consoles differed a little in colour, and warmed up as they ran.",
      &[(c"atari", c"Atari"), (c"cool", c"Cool"), (c"warm", c"Warm"), (c"hot", c"Hot"), (c"pal", c"PAL console"),
@@ -211,7 +211,7 @@ impl Default for Settings {
             bios: false,
             hsc: Hsc::Auto,
             xm: XmWhen::Auto,
-            slow_io: SlowIo::Auto,
+            slow_io: SlowIo::On,
             palette: crate::palette::Preset::Atari,
             saturation: 100,
             brightness: 100,
@@ -260,9 +260,9 @@ pub fn parse(get: impl Fn(&CStr) -> Option<String>) -> Settings {
         _ => Hsc::Auto,
     };
     s.slow_io = match get(c"catari_slow_io").as_deref() {
-        Some("on") => SlowIo::On,
+        Some("auto") => SlowIo::Auto,
         Some("off") => SlowIo::Off,
-        _ => SlowIo::Auto,
+        _ => SlowIo::On,
     };
     s.palette = match get(c"catari_palette").as_deref() {
         Some("cool") => Preset::Cool,

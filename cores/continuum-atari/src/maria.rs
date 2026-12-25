@@ -42,6 +42,13 @@ pub struct Maria {
     rm: u8,
     dli: bool,
     charbase: u16,
+    /// How many of the line's 320 dots are drawn; all of them once there is nothing left to show.
+    #[serde(skip, default = "all_drawn")]
+    drawn: usize,
+}
+
+fn all_drawn() -> usize {
+    2 * LINERAM
 }
 
 impl Default for Maria {
@@ -66,6 +73,7 @@ impl Default for Maria {
             rm: 0,
             dli: false,
             charbase: 0,
+            drawn: all_drawn(),
         }
     }
 }
@@ -244,8 +252,8 @@ impl Maria {
     }
 
     /// MARIA's work for one line, at the moment its DMA starts (seven processor cycles into the
-    /// line). Fills `row` (320 pixels, MARIA colour values) with the line that goes out now.
-    pub fn line<F: FnMut(u16) -> u8>(&mut self, line: u32, lines: u32, mem: &mut F, row: &mut [u8]) -> LineResult {
+    /// line). Then the line buffers swap, and `draw` sends out the line that was filled before.
+    pub fn line<F: FnMut(u16) -> u8>(&mut self, line: u32, lines: u32, mem: &mut F) -> LineResult {
         let mut res = LineResult { cycles: 0, overrun: false, nmi: false };
         if line == 16 && self.dma_on {
             self.dll = self.dpp;
@@ -260,7 +268,8 @@ impl Maria {
                     self.wsync = true;
                 }
             }
-            self.output(row);
+            self.active ^= 1;
+            self.drawn = 0;
         }
         if line > 16 && line < lines - 5 && self.dma_on {
             if self.offset == 0 {
@@ -277,15 +286,20 @@ impl Maria {
         res
     }
 
-    /// Swaps the line buffers and sends out the one filled on the line before, in the read mode
-    /// the control register picks, then clears it for the next line's DMA.
-    fn output(&mut self, row: &mut [u8]) {
-        self.active ^= 1;
+    /// Sends out the line up to dot `to` with the colours and the read mode as they are now, into
+    /// `row` (320 dots, MARIA colour values). The beam draws the line while the program runs, so a
+    /// colour changed part-way along it changes from there on. The buffer is empty again once the
+    /// whole line is out, ready for the next line's DMA.
+    pub fn draw(&mut self, to: usize, row: &mut [u8]) {
+        let to = to.min(2 * LINERAM);
+        if to <= self.drawn {
+            return;
+        }
         let base = self.active * LINERAM;
         let buf = &mut self.line_ram[base..base + LINERAM];
         let pal = &self.palette;
-        for (i, cell) in buf.iter_mut().enumerate() {
-            let c = *cell;
+        let grey = if self.color_kill { 0x0F } else { 0xFF };
+        for (i, &c) in buf.iter().enumerate().take(to.div_ceil(2)).skip(self.drawn / 2) {
             let (a, b) = match self.rm {
                 0 | 1 => (pal[c as usize], pal[c as usize]),
                 2 => (
@@ -294,12 +308,15 @@ impl Maria {
                 ),
                 _ => (pal[((c & 0x1C) | (c & 0x02)) as usize], pal[((c & 0x1C) | ((c << 1) & 0x02)) as usize]),
             };
-            let (a, b) = if self.color_kill { (a & 0x0F, b & 0x0F) } else { (a, b) };
-            if 2 * i + 1 < row.len() {
-                row[2 * i] = a;
-                row[2 * i + 1] = b;
+            for (x, v) in [(2 * i, a), (2 * i + 1, b)] {
+                if x >= self.drawn && x < to {
+                    row[x] = v & grey;
+                }
             }
-            *cell = 0;
+        }
+        self.drawn = to;
+        if to == 2 * LINERAM {
+            buf.fill(0);
         }
     }
 }

@@ -1,11 +1,15 @@
-//! The TIA's sound against MAME 0.289's, sample for sample: test-programs/sound.asm plays every
+//! When the TIA hears what a program writes, against MAME 0.289: test-programs/sound.asm plays every
 //! AUDC mode on both channels with many frequencies and volumes (one volume changed part-way
-//! through a line), and every level the TIA puts out, at MAME's 31,399 Hz, must be MAME's
-//! (tests/references/sound.txt keeps FNV-1a hashes of each 4,096 of MAME's samples, made by
+//! through a line). MAME's sound chip is a simpler model than cAtari's, which plays as the real
+//! circuit does (tests/tia_stella.rs); so the writes the console makes, on the clocks it makes them,
+//! go through that simpler model here (tests/tia_as_mame), and every level, at MAME's 31,399 Hz, must
+//! be MAME's (tests/references/sound.txt keeps FNV-1a hashes of each 4,096 of MAME's samples, made by
 //! tests/mame/make_refs.py). MAME_SOUND=<dir with levels.bin> names the first sample that differs.
 
 use continuum_atari::cart::Cart;
 use continuum_atari::machine::{Atari7800, Region};
+
+mod tia_as_mame;
 
 fn fnv(data: &[u8]) -> u64 {
     let mut h = 0xCBF2_9CE4_8422_2325u64;
@@ -16,7 +20,7 @@ fn fnv(data: &[u8]) -> u64 {
 }
 
 #[test]
-fn the_tia_sounds_as_on_mame_sample_for_sample() {
+fn the_tia_hears_every_write_when_mames_does() {
     let dir = env!("CARGO_MANIFEST_DIR");
     let text = std::fs::read_to_string(format!("{dir}/tests/references/sound.txt")).unwrap();
     let field = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).unwrap().trim().to_string();
@@ -41,10 +45,22 @@ fn the_tia_sounds_as_on_mame_sample_for_sample() {
     // MAME's second sample: 197.
     m.sys.set_tia_period(7_159_090, 31_399, 197);
     m.sys.tia_log = Some(Vec::new());
+    m.sys.tia_writes = Some(Vec::new());
     for _ in 0..frames {
         m.run_frame();
     }
-    let ours = m.sys.tia_log.take().unwrap();
+    let clocks = m.sys.tia_log.take().unwrap().len() as u64;
+    let writes = m.sys.tia_writes.take().unwrap();
+    let mut next = writes.iter().peekable();
+    let mut tia = tia_as_mame::TiaSound::default();
+    let ours: Vec<u8> = (0..clocks)
+        .map(|at| {
+            while let Some(&(_, reg, v)) = next.next_if(|w| w.0 <= at) {
+                tia.write(reg, v);
+            }
+            tia.clock()
+        })
+        .collect();
     assert!(ours.len() >= count, "{} samples, MAME's reference has {count}", ours.len());
     for (k, &want) in blocks.iter().enumerate() {
         let got = &ours[k * 4096..(k + 1) * 4096];

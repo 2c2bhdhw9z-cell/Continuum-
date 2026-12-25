@@ -72,13 +72,19 @@ start straight away; the player's own BIOS (ProSystem's file names) can play the
     control 110, five bank-switching boards 20 each, the High Score Cartridge 12, and on the PAL
     console (a7800p, 313 lines) zones 60 and every read mode 70 (MAME's PAL palette shows hue 15
     as hue 1, so those two count as one there);
-  - the TIA's sound, all 204,800 samples of every mode at many pitches and volumes
-    (`tests/tia_mame.rs`);
+  - when the TIA hears each write, over 204,800 samples of every mode at many pitches and volumes
+    (`tests/tia_mame.rs`, through MAME's simpler model of the chip, kept in `tests/tia_as_mame`);
   - POKEY's sound, every one of 6.2 million clocks, through MAME's own recording (3.1 million
     samples, none more than 8 out of 32,768; `tests/pokey_mame.rs`);
   - the XM's YM2151, all 223,878 samples of a test that plays every way the operators connect,
     feedback, pitches across the range, the envelopes, the LFO on all four of its waveforms and the
     noise generator (`tests/ym2151_mame.rs`).
+- The TIA's sound against Stella 7.0's, which is checked against real consoles: 60,000 writes at
+  random moments and everything `sound.asm` writes, 2.7 million clocks, all the same
+  (`tests/tia_stella.rs`). MAME and ProSystem play a simpler model: there a new volume waits for the
+  next edge of the note, and a change of sound restarts differently.
+- The beam: a colour changed part-way along a line changes from there on (`tests/beam.rs`). MAME
+  draws a line in one go, so `mame_frames.rs` sets `whole_lines`.
 - The music player against the original CoreTone, driven by ProSystem's BupChip layer through
   `tests/coretone/bupchip_harness.c`. All 520,000 samples are the same (`tests/coretone.rs`). The
   test runs made-up sample, instrument and song files through every script command and every
@@ -125,8 +131,9 @@ start straight away; the player's own BIOS (ProSystem's file names) can play the
 - The XM's RAM paging follows the registers the a7800 emulator and the community document, not
   MAME 0.289, whose XM is a rougher stand-in (one 16 KB window, no separate pages for MARIA): there
   is nothing to compare it against.
-- The slow TIA/RIOT cycles slow the processor but not POKEY's clock (on the board POKEY runs on the
-  processor's clock); the setting is on by default only for light gun games, which have no POKEY.
+- The slow TIA/RIOT cycles are on by default since 25 December 2026, as on the console, and slow a
+  cartridge's POKEY with the processor whose clock it runs on. MAME doesn't have them, so the tests
+  against it run without. In 29 homebrew games they changed no more than when things happen.
 - The AtariVox's speech isn't played (no emulator does); its memory is the SaveKey's.
 - Not compared with another emulator: BankSet, Souper and POKEY at $0440/$0800 (MAME 0.289 has
   none of them). The light gun and paddles have their core unit tests plus the FEAT-002 app-input

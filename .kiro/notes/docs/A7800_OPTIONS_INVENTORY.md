@@ -54,8 +54,8 @@ its aim both ways).
 
 ## cAtari's own, on top
 
-- Slow chip access (`catari_slow_io`): the real board's 1.19 MHz cycles for the TIA and RIOT (Auto:
-  the light gun games, as a7800 does; MAME and ProSystem leave it out).
+- Slow chip access (`catari_slow_io`): the real board's 1.19 MHz cycles for the TIA and RIOT (Like
+  the console, the default; Light gun games only; Never).
 - Separate volumes for the console's sound, the cartridge's POKEY, the XM's FM chip and Rikki &
   Vikki's music player (`catari_bupchip_volume`), and the sample rate.
 - Rikki & Vikki's music (the Souper board's music player, played from the game's own files as

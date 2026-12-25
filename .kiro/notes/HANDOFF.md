@@ -23,6 +23,13 @@ install yet**: it goes in the build after the cBoy one, when the owner says yes.
 - The special cartridges are proved with small programs of our own, not the real games.
 - Left: MAME's measured colour levels (needs a setting), $FFFC bit 4, a few Korean multicarts.
 
+**cAtari.**
+- The TIA's sound is the chip's own circuit now (`src/tia.rs`): the same as Stella's clock for clock.
+  A new volume is heard at once, also in the middle of a low note.
+- The picture is drawn as the beam goes (`Sys::draw_to`, `Maria::draw`), and the console's slow
+  cycles for the sound and controller chips are on by default ("Slow chip access").
+- 29 homebrew games compared before and after; states from before load and play on the same.
+
 **Brought in from `work/non-switch-cores-20261031` (written 31 October), re-tested here.**
 
 Donkey Kong boards: cArcade now plays eight more Donkey Kong-hardware

@@ -113,6 +113,8 @@ fn check(case: &str) {
     let bios = std::fs::read(crate_dir().join("test-programs/bios.bin")).unwrap();
     let cart = Cart::load(&cartridge(&program)).unwrap();
     let mut m = Atari7800::new(cart, region, Some(bios));
+    // MAME draws a line in one go; the beam drawing it as the program runs has tests/beam.rs.
+    m.sys.whole_lines = true;
     if hsc {
         // Our stand-in for the High Score Cartridge's ROM, as tests/mame/a78.py makes it.
         m.sys.plug_hsc((0..0x1000usize).map(|i| (i * 7 + (i >> 8)) as u8).collect());
