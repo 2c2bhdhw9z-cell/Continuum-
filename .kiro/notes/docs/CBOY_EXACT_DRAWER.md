@@ -9,6 +9,13 @@ This file is the working map for finishing Exact. It records what the hardware d
 model differs, and what each remaining test picture needs. It is not a user document; the part the
 owner should read is the last section.
 
+**25 December 2026: the timing under this drawer was rebuilt.** A line's dots are now numbered the
+way SameBoy numbers them (mode 3 begins at 84 and the first tile fetch at 89), there is no `DELAY`
+any more, and `Bus::landing` counts the M-cycle's four ticks at either speed, so double speed has its
+own rows. Mode 3 ends when this drawer is done; `mode3_length` only serves the Standard one, and the
+two agree to the dot (`the_object_stalls_are_mode_3s_length`). The dot numbers further down are the
+old ones. The scores are the same or better: cgb-acid-hell and strikethrough also match now.
+
 ## Score
 
 | Suite | Standard | Exact |

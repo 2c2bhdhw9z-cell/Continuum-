@@ -24,7 +24,19 @@ Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and
    whether that fixes it.
 5. Save a state, play on, load it. The game goes back to where you saved.
 
-## The install after that one: the other cores
+## The install after that one: cBoy's Game Boy side, and the other cores
+
+For cBoy, pick it first (Settings, Cores). Its Game Boy and Game Boy Color side was rebuilt.
+
+A. Open three or four Game Boy and Game Boy Color games you know and play a few minutes each. They
+   start, look and sound right, and run at full speed.
+B. Before you install, make a save state in one Game Boy game on cBoy. After installing, load it.
+   It carries on where you were.
+C. Open a game with a status bar or a moving background (Zelda: Link's Awakening, Pokémon). The bar
+   stays still and nothing flickers or tears.
+
+The other cores:
+
 
 1. Open a Master System game and a Game Gear game you know. The picture and sound are right.
 2. If you have a Game Gear baseball game (World Series Baseball, The Majors, Nomo's World Series),

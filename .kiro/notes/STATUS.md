@@ -1,5 +1,11 @@
 # What is finished, and what is not
 
+**25 December 2026, evening Eastern: cBoy's Game Boy and Color timing rebuilt. On master, in no install yet.**
+- Of 5,225 checks recorded from a real Game Boy and a real Color, 4,838 now come out right (3,103
+  before). Two test pictures that were a line or a dot off now match exactly. Old save states load.
+- **Built, untested**: no phone has seen it. Steps A to C under "The install after that one" in
+  TESTING.md.
+
 **25 December 2026, evening Eastern: the other cores' accuracy round. On master, in no install yet.**
 - **cGear:** the Game Gear baseball games keep their saves, 123 oddly wired cartridges are known by
   their contents, the picture is drawn as the beam goes and the sound follows each write exactly.

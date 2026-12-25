@@ -5,10 +5,34 @@ Paste this to start a new chat:
 > Continue Continuum (repo 2c2bhdhw9z-cell/Continuum-). Read `.kiro/steering/owner-rules.md`,
 > then `.kiro/notes/HANDOFF.md`, then carry on.
 
-## START HERE (25 December 2026, evening Eastern): the other cores' accuracy round
+## START HERE (25 December 2026, evening Eastern): cBoy's Game Boy timing, rebuilt
 
-The owner asked for cBoy and the other own cores to keep getting closer to perfect. cBoy is done
-elsewhere; this round is cGear, cArcade, cAtari, cMini and GameCube. **Pushed with `[skip ci]`, in no
+Pushed with `[skip ci]`, in no install yet: it goes in the build after 260, with the other cores'
+round below, when the owner says yes.
+
+- **What changed** (`cores/continuum-gb`, Game Boy and Color only; the Advance is untouched): the
+  picture chip's line, its interrupts and memory locks (`ppu.rs`, `Clock`), HALT, STOP and the speed
+  switch (`cpu.rs`), the link clock, sprite copies (OAM DMA) and video copies (HDMA), and when each
+  register write lands (`bus.rs`, `Clocking`, `landing`, `write_late`) now follow the console tick by
+  tick. SameBoy was read for behaviour; no code of its is in here.
+- **The measure** is new: `tests/gambatte.rs`, 5,225 checks whose answers were read off a real Game
+  Boy and a real Color. 3,103 passed before, 4,838 now (SameBoy: 4,387 of the 4,894 that show digits
+  or make sound). `FLOOR` holds the score per folder. `GAMBATTE=<name part>` runs some and prints the
+  wrong ones. gbmicrotest 390 to 480 of 513, AGE 5 to 35 of 48, cgb-acid-hell and strikethrough now
+  match. Mooneye, Mealybug and Blargg stay full.
+- `fetch-test-roms.sh` now gets all the c-sp suites, so the pinned pictures are really judged in CI.
+  The tests there take about 40 seconds longer.
+- **Save states from before load and play on the same** (tried with 44 made by the old code). The new
+  parts follow the old layout behind `TIMING_MAGIC`.
+- A frame costs about a third less than before on the exact drawer.
+- **Left**, most useful first: SCY changed mid-line in double speed (15 pictures), the window with
+  WX near 166 (45), video copies across HALT or a speed switch (53), channel 1's phase
+  after a speed switch and at power on (about 75), objects during a sprite copy (`late_sp*`, 19).
+
+## Earlier (25 December 2026, evening Eastern): the other cores' accuracy round
+
+The owner asked for cBoy and the other own cores to keep getting closer to perfect. cBoy is above;
+this round is cGear, cArcade, cAtari, cMini and GameCube. **Pushed with `[skip ci]`, in no
 install yet**: it goes in the build after the cBoy one, when the owner says yes.
 
 **cGear.**
