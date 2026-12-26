@@ -3,6 +3,8 @@
 //! window), windows 0/1/object/outside, mosaic, and colour effects (alpha blend, brighten,
 //! darken).
 
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 pub const W: usize = 240;
@@ -160,7 +162,7 @@ impl Ppu {
 
     // One scanline of one layer: the machine's own memories go in, a line of colours comes out.
     #[allow(clippy::too_many_arguments)]
-    fn text_bg(&self, io: &[u8], vram: &[u8], pal: &[u8], bg: usize, y: usize, mos: Mosaic, out: &mut [u16; W]) {
+    fn text_bg(&self, io: &[u8], vram: &[u8], pal: &[u8], bg: usize, y: usize, mos: Mosaic, span: Range<usize>, out: &mut [u16; W]) {
         let cnt = r16(io, 0x08 + bg * 2);
         let hofs = (r16(io, 0x10 + bg * 4) & 0x1FF) as usize;
         let vofs = (r16(io, 0x12 + bg * 4) & 0x1FF) as usize;
@@ -182,8 +184,9 @@ impl Ppu {
             // No mosaic: a tile's row at a time. Within one tile the pixels can't cross a map
             // entry or the background's wrap (both fall on multiples of 8), so each pixel comes
             // out exactly as the per-pixel loop below would make it.
-            let mut x = 0usize;
-            while x < W {
+            // The first tile of the span starts at or before its first dot.
+            let mut x = span.start.saturating_sub((span.start + hofs) % 8);
+            while x < span.end {
                 let px = (x + hofs) & wmask;
                 let map = (row + (px / 256) * 0x800 + ((px % 256) / 8) * 2) & 0xFFFF;
                 let entry = r16(vram, map);
@@ -274,7 +277,7 @@ impl Ppu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn affine_bg(&self, io: &[u8], vram: &[u8], pal: &[u8], bg: usize, mode: u16, mos: Mosaic, out: &mut [u16; W]) {
+    fn affine_bg(&self, io: &[u8], vram: &[u8], pal: &[u8], bg: usize, mode: u16, mos: Mosaic, span: Range<usize>, out: &mut [u16; W]) {
         let i = bg - 2;
         let cnt = r16(io, 0x08 + bg * 2);
         let pa = i32::from(r16(io, 0x20 + i * 0x10) as i16);
@@ -286,7 +289,45 @@ impl Ppu {
         // holds the block's lines on the reference they started with.
         let (rx, ry) = self.mos_ref[i];
         let frame = if r16(io, 0) & 0x10 != 0 { 0xA000 } else { 0 };
-        for (x, o) in out.iter_mut().enumerate() {
+        if mode < 3 {
+            // Tiles: the usual case by far, so what does not change along the line is worked
+            // out once, and the point walks along by PA and PC instead of being multiplied out.
+            let size = 128i32 << (cnt >> 14);
+            let row_shift = 4 + (cnt >> 14);
+            let wraps = cnt & 0x2000 != 0;
+            let char_base = ((cnt >> 2) & 3) as usize * 0x4000;
+            let screen_base = ((cnt >> 8) & 0x1F) as usize * 0x800;
+            let vram = &vram[..0x10000];
+            let from = span.start as i32;
+            let (mut px, mut py) = (rx + pa * from, ry + pc * from);
+            for x in span {
+                let (mut tx, mut ty) = if mh == 1 {
+                    (px >> 8, py >> 8)
+                } else {
+                    let mx = block(x, mh) as i32;
+                    ((rx + pa * mx) >> 8, (ry + pc * mx) >> 8)
+                };
+                px += pa;
+                py += pc;
+                if (tx | ty) & !(size - 1) != 0 {
+                    if !wraps {
+                        continue; // the line starts clear
+                    }
+                    tx &= size - 1;
+                    ty &= size - 1;
+                }
+                let (tx, ty) = (tx as usize, ty as usize);
+                let tile = vram[(screen_base + ((ty >> 3) << row_shift) + (tx >> 3)) & 0xFFFF] as usize;
+                let a = char_base + tile * 64 + (ty & 7) * 8 + (tx & 7);
+                let c = if a < 0x10000 { vram[a] as usize } else { 0 };
+                if c != 0 {
+                    out[x] = r16(pal, c * 2) & 0x7FFF;
+                }
+            }
+            return;
+        }
+        for x in span {
+            let o = &mut out[x];
             let mx = block(x, mh) as i32;
             let tx = (rx + pa * mx) >> 8;
             let ty = (ry + pc * mx) >> 8;
@@ -302,28 +343,10 @@ impl Ppu {
                         if c == 0 { CLEAR } else { r16(pal, c * 2) & 0x7FFF }
                     } else { CLEAR }
                 }
-                5 => {
+                _ => {
                     if (0..160).contains(&tx) && (0..128).contains(&ty) {
                         r16(vram, frame + (ty as usize * 160 + tx as usize) * 2) & 0x7FFF
                     } else { CLEAR }
-                }
-                _ => {
-                    let size = 128i32 << (cnt >> 14);
-                    let (mut tx, mut ty) = (tx, ty);
-                    if cnt & 0x2000 != 0 {
-                        tx = tx.rem_euclid(size);
-                        ty = ty.rem_euclid(size);
-                    } else if !(0..size).contains(&tx) || !(0..size).contains(&ty) {
-                        *o = CLEAR;
-                        continue;
-                    }
-                    let char_base = ((cnt >> 2) & 3) as usize * 0x4000;
-                    let screen_base = ((cnt >> 8) & 0x1F) as usize * 0x800;
-                    let map = screen_base + (ty / 8 * (size / 8) + tx / 8) as usize;
-                    let tile = vram[map & 0xFFFF] as usize;
-                    let a = char_base + tile * 64 + (ty % 8) as usize * 8 + (tx % 8) as usize;
-                    let c = if a < 0x10000 { vram[a] as usize } else { 0 };
-                    if c == 0 { CLEAR } else { r16(pal, c * 2) & 0x7FFF }
                 }
             };
         }
@@ -331,7 +354,7 @@ impl Ppu {
 
     #[allow(clippy::too_many_arguments)]
     fn objects(io: &[u8], vram: &[u8], pal: &[u8], oam: &[u8], y: i32, bitmap: bool, limit: bool,
-               mos: Mosaic, out: &mut [Option<ObjPx>; W], objwin: &mut [bool; W]) {
+               mos: Mosaic, span: Range<usize>, out: &mut [Option<ObjPx>; W], objwin: &mut [bool; W]) {
         let one_d = r16(io, 0) & 0x40 != 0;
         // Object render cycles per line: 1210, or 954 when DISPCNT frees H-blank for OAM access.
         // A plain object costs its width; an affine one 10 plus twice its (doubled) width.
@@ -392,49 +415,54 @@ impl Ppu {
             } else {
                 (0, 0, 0, 0)
             };
-            for sx in 0..reach {
-                let x = ox + sx;
-                if !(0..W as i32).contains(&x) {
-                    continue;
-                }
-                let (tx, ty) = if affine {
-                    let (cx, cy) = (sx - bw / 2, dy - bh / 2);
-                    (((pa * cx + pb * cy) >> 8) + w / 2, ((pc * cx + pd * cy) >> 8) + h / 2)
-                } else {
-                    let tx = if a1 & 0x1000 != 0 { w - 1 - sx } else { sx };
-                    let ty = if a1 & 0x2000 != 0 { h - 1 - dy } else { dy };
-                    (tx, ty)
-                };
-                if !(0..w).contains(&tx) || !(0..h).contains(&ty) {
-                    continue;
-                }
-                let step = if bpp8 { 2 } else { 1 };
-                let t = if one_d {
-                    tile + ((ty / 8) * (w / 8) + tx / 8) * step
-                } else {
-                    tile + (ty / 8) * 32 + (tx / 8) * step
-                };
+            // Only what is inside the span: mosaic repeats dots to the right, so with it the
+            // span is the whole line.
+            let first = (span.start as i32 - ox).max(0);
+            let last = (span.end as i32 - ox).min(reach);
+            if first >= last {
+                continue;
+            }
+            let step = if bpp8 { 2 } else { 1 };
+            let across = if one_d { w / 8 * step } else { 32 };
+            let mut put = |x: i32, tx: i32, ty: i32| {
+                let t = tile + (ty >> 3) * across + (tx >> 3) * step;
                 let base = 0x10000 + (t as usize & 0x3FF) * 32;
                 if bitmap && base < 0x14000 {
-                    continue;
+                    return;
                 }
                 let c = if bpp8 {
-                    let c = vram[(base + (ty % 8) as usize * 8 + (tx % 8) as usize) & 0x17FFF] as usize;
-                    if c == 0 { continue }
-                    r16(pal, 0x200 + c * 2)
+                    let c = vram[(base + (ty & 7) as usize * 8 + (tx & 7) as usize) & 0x17FFF] as usize;
+                    if c == 0 { return }
+                    c
                 } else {
-                    let b = vram[(base + (ty % 8) as usize * 4 + (tx % 8) as usize / 2) & 0x17FFF];
+                    let b = vram[(base + (ty & 7) as usize * 4 + (tx & 7) as usize / 2) & 0x17FFF];
                     let c = if tx & 1 != 0 { b >> 4 } else { b & 15 } as usize;
-                    if c == 0 { continue }
-                    r16(pal, 0x200 + (palbank * 16 + c) * 2)
+                    if c == 0 { return }
+                    palbank * 16 + c
                 };
                 let x = x as usize;
                 if mode == 2 {
                     objwin[x] = true;
-                    continue;
+                } else if out[x].is_none_or(|p| prio < p.prio) {
+                    out[x] = Some(ObjPx { color: r16(pal, 0x200 + c * 2) & 0x7FFF, prio, semi: mode == 1, mosaic });
                 }
-                if out[x].map_or(true, |p| prio < p.prio) {
-                    out[x] = Some(ObjPx { color: c & 0x7FFF, prio, semi: mode == 1, mosaic });
+            };
+            if affine {
+                let (cx, cy) = (first - bw / 2, dy - bh / 2);
+                let (mut px, mut py) = (pa * cx + pb * cy, pc * cx + pd * cy);
+                for sx in first..last {
+                    let (tx, ty) = ((px >> 8) + w / 2, (py >> 8) + h / 2);
+                    px += pa;
+                    py += pc;
+                    // Both sizes are powers of two.
+                    if tx & !(w - 1) == 0 && ty & !(h - 1) == 0 {
+                        put(ox + sx, tx, ty);
+                    }
+                }
+            } else {
+                let ty = if a1 & 0x2000 != 0 { h - 1 - dy } else { dy };
+                for sx in first..last {
+                    put(ox + sx, if a1 & 0x1000 != 0 { w - 1 - sx } else { sx }, ty);
                 }
             }
         }
@@ -545,17 +573,17 @@ impl Ppu {
             }
             bg_on[bg] = true;
             if bitmap {
-                this.affine_bg(io, vram, pal, bg, mode, mos, &mut lines[bg]);
+                this.affine_bg(io, vram, pal, bg, mode, mos, x0..x1, &mut lines[bg]);
             } else if mode == 0 || (mode == 1 && bg < 2) {
-                this.text_bg(io, vram, pal, bg, y, mos, &mut lines[bg]);
+                this.text_bg(io, vram, pal, bg, y, mos, x0..x1, &mut lines[bg]);
             } else {
-                this.affine_bg(io, vram, pal, bg, mode, mos, &mut lines[bg]);
+                this.affine_bg(io, vram, pal, bg, mode, mos, x0..x1, &mut lines[bg]);
             }
         }
         let mut objs: [Option<ObjPx>; W] = [None; W];
         let mut objwin = [false; W];
         if dispcnt & 0x1000 != 0 && self.layers & 0x10 != 0 {
-            Self::objects(io, vram, pal, oam, y as i32, bitmap, self.obj_limit, mos, &mut objs, &mut objwin);
+            Self::objects(io, vram, pal, oam, y as i32, bitmap, self.obj_limit, mos, if mos.obj_h > 1 { 0..W } else { x0..x1 }, &mut objs, &mut objwin);
         }
         // Windows.
         // Debug layer switches for WIN0, WIN1 and the object window (layers bits 5-7).
@@ -661,14 +689,16 @@ impl Ppu {
                 }
             }
         }
+        // A colour's three parts spread out in one word (red, blue, green), with room above
+        // each for a product, so all three are worked out at once.
+        const PARTS: u32 = 0x03E0_7C1F;
+        let spread = |c: u16| (u32::from(c) | u32::from(c) << 16) & PARTS;
+        let gather = |v: u32| (v | v >> 16) as u16;
         let blend = |a: u16, b: u16| -> u16 {
-            let mut out = 0u16;
-            for s in [0, 5, 10] {
-                let ca = u32::from((a >> s) & 31);
-                let cb = u32::from((b >> s) & 31);
-                out |= (((ca * eva + cb * evb) >> 4).min(31) as u16) << s;
-            }
-            out
+            let v = (spread(a) * eva + spread(b) * evb) >> 4;
+            // A part past 31 has the bit above it set, and stays at 31.
+            let over = v & 0x0400_8020;
+            gather((v | (over - (over >> 5))) & PARTS)
         };
         let mode = (bldcnt >> 6) & 3;
         let out = &mut self.frame[y * W..(y + 1) * W];
@@ -689,20 +719,12 @@ impl Ppu {
                     match mode {
                         1 if second => blend(a, b),
                         2 => {
-                            let mut v = 0;
-                            for s in [0, 5, 10] {
-                                let c = u32::from((a >> s) & 31);
-                                v |= ((c + ((31 - c) * evy >> 4)) as u16) << s;
-                            }
-                            v
+                            let c = spread(a);
+                            gather(c + ((((PARTS - c) * evy) >> 4) & PARTS))
                         }
                         3 => {
-                            let mut v = 0;
-                            for s in [0, 5, 10] {
-                                let c = u32::from((a >> s) & 31);
-                                v |= ((c - (c * evy >> 4)) as u16) << s;
-                            }
-                            v
+                            let c = spread(a);
+                            gather(c - (((c * evy) >> 4) & PARTS))
                         }
                         _ => a,
                     }
