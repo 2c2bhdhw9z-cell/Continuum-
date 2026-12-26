@@ -327,6 +327,9 @@ struct Core {
     light_sensor: bool,
     /// What the "Next start" options were when the game loaded.
     next_start: NextStart,
+    /// Where printed pictures go, and how many frames part of one has waited for the rest.
+    prints_dir: Option<std::path::PathBuf>,
+    prints_wait: u32,
     last_motor: Option<bool>,
     /// Auto frame skip: the last retro_run took longer than a frame.
     behind: bool,
@@ -474,6 +477,9 @@ fn apply_gb(gb: &mut GameBoy, s: &crate::options::Settings) {
     gb.bus.apu.chan_vol = s.chan_vol;
     gb.wait.on = s.gb_idle_skip;
     gb.bus.link_loopback = s.link_loopback;
+    if gb.bus.printer.present != s.printer {
+        gb.set_printer_attached(s.printer);
+    }
     gb.bus.apu.out_hz = s.sample_rate;
     gb.bus.apu.hq = s.audio_hq;
     gb.bus.ppu.no_sprite_limit = !s.sprite_limit;
@@ -510,6 +516,16 @@ fn second_save_bytes(gb: &GameBoy, rtc: &[u8; RTC_LEN]) -> Vec<u8> {
 }
 
 /// The second console's battery save file: the game's own name, in the app's save folder.
+/// Printed pictures' folder, in the one the app keeps saves in. The app moves them to where the
+/// player finds them.
+unsafe fn prints_dir(env: EnvFn) -> Option<std::path::PathBuf> {
+    let mut dir: *const c_char = std::ptr::null();
+    if !env(ENV_GET_SAVE_DIRECTORY, &mut dir as *mut *const c_char as *mut c_void) || dir.is_null() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(std::ffi::CStr::from_ptr(dir).to_string_lossy().into_owned()).join("Game Boy Printer"))
+}
+
 unsafe fn second_save_path(env: EnvFn, game_path: *const c_char) -> Option<std::path::PathBuf> {
     let mut dir: *const c_char = std::ptr::null();
     if !env(ENV_GET_SAVE_DIRECTORY, &mut dir as *mut *const c_char as *mut c_void) || dir.is_null() {
@@ -1447,6 +1463,7 @@ pub unsafe extern "C" fn retro_load_game(game: *const RetroGameInfo) -> bool {
         stuck_frames: 0, stuck_reports: 0, settings, post: crate::options::Post::default(), system_dir,
         frame_no: 0, rumble, sensors, sensors_started: false, light_sensor: false, next_start,
         camera, camera_started: false,
+        prints_dir: env.and_then(|e| prints_dir(e)), prints_wait: 0,
         last_motor: None, behind: false, skipped_run: 0, buzz_phase: 0, player_reset: None, held_frac: 0,
         second,
     };
@@ -1479,6 +1496,8 @@ pub extern "C" fn retro_load_game_special(_t: u32, _info: *const RetroGameInfo, 
 pub extern "C" fn retro_unload_game() {
     if let Ok(mut core) = CORE.lock() {
         if let Some(c) = core.as_mut() {
+            c.gb.bus.printer.cut_paper();
+            c.collect_prints();
             // The phone's camera goes off with the game, not when the app next notices.
             if let (Some((_, stop)), true) = (c.camera, c.camera_started) {
                 unsafe { stop() };
@@ -1529,7 +1548,44 @@ pub extern "C" fn retro_reset() {
     }
 }
 
+/// How long a strip waits for its next page before it counts as finished: ten seconds.
+const PRINT_WAIT_FRAMES: u32 = 600;
+
 impl Core {
+    /// Saves what the Game Boy Printer has finished, one picture file each.
+    fn collect_prints(&mut self) {
+        let printer = &mut self.gb.bus.printer;
+        if !printer.present {
+            return;
+        }
+        self.prints_wait = if printer.paper_waiting() { self.prints_wait + 1 } else { 0 };
+        if self.prints_wait > PRINT_WAIT_FRAMES {
+            printer.cut_paper();
+        }
+        for picture in printer.take_finished() {
+            let Some(dir) = &self.prints_dir else {
+                log_line("printed a picture, but there is no save folder to put it in");
+                continue;
+            };
+            let title: String = self.gb.bus.cart.title.chars().filter(|c| c.is_ascii_alphanumeric() || " -_".contains(*c)).collect();
+            let title = if title.trim().is_empty() { "Print" } else { title.trim() };
+            // A name of its own: by the second, and by number within one.
+            let t = gba::gpio::local_time(0);
+            let stamp = format!("{title} 20{:02}-{:02}-{:02} {:02}.{:02}.{:02}", t[0], t[1], t[2], t[4], t[5], t[6]);
+            let path = (1..1000)
+                .map(|n| dir.join(if n == 1 { format!("{stamp}.png") } else { format!("{stamp} ({n}).png") }))
+                .find(|p| !p.exists());
+            let Some(path) = path else { continue };
+            // Written beside and renamed, so the app never picks up half a file.
+            let part = path.with_extension("part");
+            let file = crate::printer::png(&picture, crate::printer::PRINTER_WIDTH, 4);
+            match std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&part, file)).and_then(|()| std::fs::rename(&part, &path)) {
+                Ok(()) => log_line(&format!("printed a picture: \"{}\"", path.display())),
+                Err(e) => log_line(&format!("a printed picture could not be saved: {e}")),
+            }
+        }
+    }
+
     /// The console starting again: the same cartridge, its saves and clock kept.
     fn restart(&mut self) {
         let core = self;
@@ -1652,7 +1708,8 @@ pub unsafe extern "C" fn retro_run() {
     core.skipped_run = if skip { core.skipped_run + 1 } else { 0 };
     core.frame_no += 1;
     let vblanks = core.gb.bus.irq_taken[0];
-    let ahead = s.run_ahead;
+    // A printer sees every byte once: frames run ahead and taken back would print twice.
+    let ahead = if core.gb.bus.printer.present { 0 } else { s.run_ahead };
     // The real frame. With run-ahead it is never drawn: the picture comes from the frames ahead.
     core.run_one(ahead == 0 && !skip);
     if let (Some(g), Ok(mut c)) = (core.gba.as_mut(), ADVANCE_LINK.lock()) {
@@ -1674,6 +1731,7 @@ pub unsafe extern "C" fn retro_run() {
         if core.gb.bus.cart.has_rtc {
             core.write_rtc_block();
         }
+        core.collect_prints();
         if let Some(two) = core.second.as_mut() {
             for line in std::mem::take(&mut two.gb.bus.events) {
                 log_line(&format!("second Game Boy: {line}"));

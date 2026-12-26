@@ -86,7 +86,16 @@ pub struct Printer {
     /// Whether an empty data packet arrived since the last print (Pan Docs: a print
     /// is ignored without one; the emulator still prints when there is data).
     terminated: bool,
+    /// The strip of paper hanging out of the printer: shades 0 (white) to 3 (black), 160 wide.
+    /// A picture longer than the printer's memory comes as several prints with no feed between
+    /// them, so it is only finished once the paper is fed.
+    paper: Vec<u8>,
+    /// Pictures finished and not yet collected, as `paper`.
+    finished: Vec<Vec<u8>>,
 }
+
+/// Paper this long is cut whatever the game says (over twenty full pages).
+const PAPER_MAX: usize = PRINTER_WIDTH * 200 * 20;
 
 impl Printer {
     /// Attach (or detach) a printer.
@@ -214,6 +223,7 @@ impl Printer {
                     self.exposure = self.data[3];
                 }
                 if !self.image.is_empty() {
+                    self.put_on_paper();
                     self.printing = true;
                     self.print_ticks = 0;
                     self.unprocessed = false;
@@ -231,6 +241,11 @@ impl Printer {
                     let mut bytes = std::mem::take(&mut self.data);
                     if self.compressed {
                         bytes = decompress_rle(&bytes);
+                    }
+                    if self.printed {
+                        // The next page, from a game that doesn't clear the last one itself.
+                        self.printed = false;
+                        self.image.clear();
                     }
                     let room = PRINTER_BUFFER_BYTES.saturating_sub(self.image.len());
                     let take = bytes.len().min(room);
@@ -263,6 +278,38 @@ impl Printer {
                 self.errors |= 0x10;
             }
         }
+    }
+
+    /// Burns the buffer onto the paper, in the shades the print command's palette gives.
+    fn put_on_paper(&mut self) {
+        if self.margins >> 4 != 0 {
+            self.cut_paper();
+        }
+        // No sheets is a feed on its own.
+        if self.sheets != 0 {
+            let palette = if self.palette == 0 { 0xE4 } else { self.palette };
+            self.paper.extend(self.image_pixels().iter().map(|p| palette >> (2 * p) & 3));
+        }
+        if self.margins & 0xF != 0 || self.paper.len() > PAPER_MAX {
+            self.cut_paper();
+        }
+    }
+
+    /// Ends the picture on the paper, whether or not the game fed it out.
+    pub fn cut_paper(&mut self) {
+        if !self.paper.is_empty() {
+            self.finished.push(std::mem::take(&mut self.paper));
+        }
+    }
+
+    /// Whether part of a picture is waiting for the rest.
+    pub fn paper_waiting(&self) -> bool {
+        !self.paper.is_empty()
+    }
+
+    /// The pictures finished since the last time, each 160 wide in shades 0 to 3.
+    pub fn take_finished(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.finished)
     }
 
     /// The status byte: bit 0 checksum error, 1 printing, 2 image data full,
@@ -310,7 +357,7 @@ impl Printer {
         for (ti, tile) in self.image.chunks_exact(16).enumerate() {
             let tile_row = ti / 20;
             let tile_col = ti % 20;
-            if tile_row * 16 >= height {
+            if tile_row * 8 >= height {
                 break;
             }
             for y in 0..8 {
@@ -331,26 +378,76 @@ impl Printer {
     }
 }
 
-/// The printer's RLE: a `$00` byte is followed by a count and a value, and the
-/// value repeats that many times; any other byte is literal. A literal `$00` is
-/// written as `$00 $01 $00`.
+/// The printer's compression: a byte with bit 7 set says how often the next byte repeats (its
+/// low bits plus two), and one without says how many plain bytes follow (its value plus one).
 fn decompress_rle(data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
-    let mut i = 0;
-    while i < data.len() {
-        if data[i] == 0 {
-            if i + 2 >= data.len() {
-                break;
-            }
-            let count = data[i + 1] as usize;
-            let value = data[i + 2];
-            out.resize(out.len() + count, value);
-            i += 3;
+    let mut rest = data;
+    while let Some((&n, after)) = rest.split_first() {
+        let count = usize::from(n & 0x7F);
+        if n & 0x80 != 0 {
+            let Some((&value, after)) = after.split_first() else { break };
+            out.resize(out.len() + count + 2, value);
+            rest = after;
         } else {
-            out.push(data[i]);
-            i += 1;
+            let (plain, after) = after.split_at(after.len().min(count + 1));
+            out.extend_from_slice(plain);
+            rest = after;
         }
     }
+    out
+}
+
+/// A printed picture as a PNG file, each dot `scale` across: 0 is white paper, 3 is black.
+pub fn png(shades: &[u8], width: usize, scale: usize) -> Vec<u8> {
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+        out.extend((body.len() as u32).to_be_bytes());
+        let from = out.len();
+        out.extend(kind);
+        out.extend(body);
+        let mut crc = !0u32;
+        for b in &out[from..] {
+            crc ^= u32::from(*b);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+            }
+        }
+        out.extend((!crc).to_be_bytes());
+    }
+    let height = shades.len() / width;
+    // Two bits a dot, four dots to a byte, a filter byte (none) before each row.
+    let mut raw = Vec::new();
+    for row in shades.chunks_exact(width) {
+        let wide: Vec<u8> = row.iter().flat_map(|s| std::iter::repeat_n(3 - (s & 3), scale)).collect();
+        let mut packed = vec![0u8];
+        packed.extend(wide.chunks(4).map(|c| c.iter().enumerate().fold(0, |a, (i, v)| a | v << (6 - 2 * i))));
+        for _ in 0..scale {
+            raw.extend(&packed);
+        }
+    }
+    // Stored, not squeezed: a whole picture is under 100 KB.
+    let mut z = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(0xFFFF).peekable();
+    while let Some(b) = blocks.next() {
+        z.push(u8::from(blocks.peek().is_none()));
+        z.extend((b.len() as u16).to_le_bytes());
+        z.extend((!(b.len() as u16)).to_le_bytes());
+        z.extend(b);
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for x in &raw {
+        a = (a + u32::from(*x)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    z.extend((b << 16 | a).to_be_bytes());
+    let mut head = Vec::new();
+    head.extend(((width * scale) as u32).to_be_bytes());
+    head.extend(((height * scale) as u32).to_be_bytes());
+    head.extend([2, 0, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1A\n".to_vec();
+    chunk(&mut out, b"IHDR", &head);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
     out
 }
 
@@ -435,11 +532,48 @@ mod tests {
     fn printer_rle_data_decompresses() {
         let mut p = Printer::default();
         p.set_present(true);
-        // Compressed: $00 $03 $AA = three $AA bytes, then a literal $55.
-        let mut pkt = vec![0x88, 0x33, 0x04, 1, 4, 0, 0x00, 0x03, 0xAA, 0x55];
+        // $81 $AA = three $AA bytes, then $01 = two plain bytes.
+        let mut pkt = vec![0x88, 0x33, 0x04, 1, 5, 0, 0x81, 0xAA, 0x01, 0x55, 0x00];
         let sum: u16 = pkt[2..].iter().map(|&b| u16::from(b)).sum();
         pkt.extend_from_slice(&sum.to_le_bytes());
         exchange(&mut p, &pkt);
-        assert_eq!(p.image_tiles(), &[0xAA, 0xAA, 0xAA, 0x55]);
+        assert_eq!(p.image_tiles(), &[0xAA, 0xAA, 0xAA, 0x55, 0x00]);
+    }
+
+    fn page(p: &mut Printer, tile: u8, margins: u8) {
+        for _ in 0..2 {
+            exchange(p, &packet(0x04, &[tile; 640]));
+        }
+        exchange(p, &packet(0x04, &[]));
+        exchange(p, &packet(0x02, &[1, margins, 0xE4, 0x40]));
+    }
+
+    #[test]
+    fn a_picture_in_several_pages_is_one_strip_and_a_feed_ends_it() {
+        let mut p = Printer::default();
+        p.set_present(true);
+        page(&mut p, 0xFF, 0x10);
+        assert!(p.take_finished().is_empty() && p.paper_waiting());
+        exchange(&mut p, &packet(0x01, &[]));
+        page(&mut p, 0x00, 0x03);
+        let done = p.take_finished();
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].len(), 160 * 64, "two pages of 32 lines");
+        assert!(done[0][..160 * 32].iter().all(|v| *v == 3), "every line of the first is black");
+        assert!(done[0][160 * 32..].iter().all(|v| *v == 0));
+        // The next one on its own, without the game clearing the printer first.
+        page(&mut p, 0xFF, 0x13);
+        let done = p.take_finished();
+        assert_eq!((done.len(), done[0].len()), (1, 160 * 32));
+        assert!(!p.paper_waiting());
+    }
+
+    #[test]
+    fn the_png_is_one_other_programs_would_read() {
+        let file = png(&[0, 1, 2, 3, 3, 2, 1, 0], 4, 2);
+        assert_eq!(&file[..8], b"\x89PNG\r\n\x1A\n");
+        assert_eq!(&file[16..26], &[0, 0, 0, 8, 0, 0, 0, 4, 2, 0]);
+        // The last chunk is the same in every PNG, checksum included.
+        assert_eq!(&file[file.len() - 12..], &[0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82]);
     }
 }

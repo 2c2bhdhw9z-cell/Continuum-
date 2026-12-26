@@ -4421,7 +4421,8 @@ final class EngineHost: ObservableObject {
             libraryStatus = "library scan failed: \(error.localizedDescription) [\(error)]"
             return
         }
-        // Folders are never scanned: Not games, Older copies, Manuals, Amiibo and Screenshots
+        // Folders are never scanned: Not games, Older copies, Manuals, Amiibo, Screenshots and
+        // Game Boy Printer
         // all live here, and nothing in them is a Library row.
         let files = contents.filter {
             (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true
@@ -5401,6 +5402,8 @@ final class EngineHost: ObservableObject {
         if running {
             engine.stop()
             running = false
+            // A picture still in the Game Boy Printer is finished as the core goes.
+            collectPrints()
         }
         // After the core is gone, so the 3DS has written all it will to a tapped Amiibo. This only
         // covers a session that ends inside the app; what a swipe-away or iOS closing the app
@@ -5677,6 +5680,46 @@ final class EngineHost: ObservableObject {
             return
         }
         performSkinFunction(function, pressed: pressed)
+    }
+
+    private var printsLookedAt: CFTimeInterval = 0
+
+    /// The folder cBoy leaves printed pictures in (its save directory), and the name of the one in
+    /// Files they are moved to.
+    private static let printsFolderName = "Game Boy Printer"
+
+    /// Moves what the Game Boy Printer has printed to Files, Continuum, Game Boy Printer, next to
+    /// Screenshots and for the same reason. Looked for once a second while a cBoy game plays, and
+    /// once more when it is left.
+    func collectPrintsIfDue() {
+        guard activeCoreId == CoreCatalog.continuumGb.coreId else { return }
+        let now = CACurrentMediaTime()
+        guard now - printsLookedAt >= 1 else { return }
+        printsLookedAt = now
+        collectPrints()
+    }
+
+    private func collectPrints() {
+        let files = FileManager.default
+        guard let made = SaveFolders.saveDirectory()?
+                .appendingPathComponent(Self.printsFolderName, isDirectory: true),
+              let found = try? files.contentsOfDirectory(at: made, includingPropertiesForKeys: nil),
+              let documents = files.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let folder = documents.appendingPathComponent(Self.printsFolderName, isDirectory: true)
+        for picture in found where picture.pathExtension == "png" {
+            do {
+                try files.createDirectory(at: folder, withIntermediateDirectories: true)
+                var target = folder.appendingPathComponent(picture.lastPathComponent)
+                if files.fileExists(atPath: target.path) {
+                    let stem = picture.deletingPathExtension().lastPathComponent
+                    target = folder.appendingPathComponent("\(stem) \(UUID().uuidString.prefix(4)).png")
+                }
+                try files.moveItem(at: picture, to: target)
+                status = "printed! saved to Files, Continuum/\(Self.printsFolderName)/\(target.lastPathComponent)"
+            } catch {
+                status = "the printed picture could not be saved: \(error.localizedDescription)"
+            }
+        }
     }
 
     /// Saves the picture as a PNG in Documents/Screenshots, where the Files app can reach it
@@ -6572,6 +6615,8 @@ struct RootView: View {
                     // Starts or stops the microphone and camera when the core's wish changes.
                     // Atomic reads in Rust, no engine lock, so it is cheap enough for every frame.
                     host.peripherals.poll()
+                    // Pictures from the Game Boy Printer, once a second.
+                    host.collectPrintsIfDue()
                     // CoreMotion on and off as the core asks, and host actions from remapped
                     // buttons (show keyboard). See InputExtras.swift.
                     host.inputFramePoll()

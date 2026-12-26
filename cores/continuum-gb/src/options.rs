@@ -256,6 +256,9 @@ const SPECS: &[Spec] = &[
     (c"link", c"cboy_link", c"Link cable",
      c"Loopback is for test programs; to link two phones, choose Link cable to a second phone in a game's ... menu.",
      &[(c"off", c"Unplugged"), (c"loopback", c"Loopback")], c"off"),
+    (c"link", c"cboy_printer", c"Game Boy Printer",
+     c"Plugs a printer into Game Boy and Color games that can print, and saves what they print as pictures.",
+     OFF_ON, c"off"),
     (c"link", c"cboy_gba_link_port", c"Advance link port",
      c"Pokemon FireRed, LeafGreen and Emerald talk to the other phone through a Wireless Adapter here.",
      &[(c"auto", c"Auto (a Wireless Adapter for games that look for one)"), (c"cable", c"Link cable only")], c"auto"),
@@ -448,6 +451,8 @@ pub struct Settings {
     /// None: the phone's light sensor; Some(level 0-255).
     pub solar: Option<u8>,
     pub link_loopback: bool,
+    /// A Game Boy Printer on the link port.
+    pub printer: bool,
     pub frameskip: u32,
     pub run_ahead: u32,
     pub idle_skip: bool,
@@ -568,7 +573,7 @@ impl Default for Settings {
             chan_vol: [100; 4], fifo_vol: [100; 2], lowpass: 0, highpass: true, gba_smooth: false,
             gba_music_hq: false,
             sample_rate: 48_000, turbo_period: 0, rumble: true, tilt: Source::Phone, gyro: Source::Phone,
-            solar: Some(128), link_loopback: false, frameskip: 0, run_ahead: 0, idle_skip: false, gb_idle_skip: false,
+            solar: Some(128), link_loopback: false, printer: false, frameskip: 0, run_ahead: 0, idle_skip: false, gb_idle_skip: false,
             newer_pocket: false, newer_advance: false, palette_auto: false, sgb_fast: true, gbp_reset: false,
             gb_layers: 7, gba_layers: 0xFF, gba_bios_skip_logo: false, border_always: false, color_temp: 0,
             contrast: 0, dark: 0, highpass_hz: 28.0, audio_hq: false, rumble_strength: 100, motion_scale: 1.0,
@@ -821,6 +826,7 @@ pub fn parse(get: impl Fn(&CStr) -> Option<String>, system_dir: Option<&str>) ->
         None => Some(128),
     };
     s.link_loopback = get(c"cboy_link").is_some_and(|v| v == "loopback");
+    s.printer = on(c"cboy_printer", false);
     s.frameskip = get(c"cboy_frameskip").and_then(|v| v.parse().ok()).unwrap_or(0).min(3);
     s.frameskip_auto = get(c"cboy_frameskip").is_some_and(|v| v == "auto");
     s.interference = get(c"cboy_interference").and_then(|v| v.parse().ok()).unwrap_or(0).min(100);

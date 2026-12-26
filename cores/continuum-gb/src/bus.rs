@@ -388,7 +388,7 @@ impl Bus {
         // while a packet is coming, then $81 and a status byte), the partner's byte
         // once it answers, the byte just sent if the cable is plugged into itself,
         // and all 1s if nothing is attached at all.
-        self.serial_rx = if self.printer.present {
+        self.serial_rx = if self.printer.present && !self.link_connected {
             self.printer.response()
         } else if self.link_loopback {
             self.sb
