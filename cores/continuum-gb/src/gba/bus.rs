@@ -52,6 +52,39 @@ struct Timer {
     acc: u32,
 }
 
+/// The last stage of the console's sound. The mix is a ten-bit number with SOUNDBIAS's level
+/// added, and what does not fit in ten bits is cut off; then it goes out as pulses, the faster
+/// they come (SOUNDBIAS bits 14-15) the fewer steps of loudness each can have.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum SoundLimit {
+    /// No limit but the phone's own.
+    Off,
+    #[default]
+    Clip,
+    /// The limit and the steps.
+    Exact,
+}
+
+impl SoundLimit {
+    /// One of the console's ten-bit steps, in ours: a recorded channel at full volume swings
+    /// 512 of them and 16384 of ours either side.
+    const STEP: i32 = 32;
+
+    fn apply(self, v: i32, soundbias: u16) -> i16 {
+        if self == SoundLimit::Off {
+            return v.clamp(-32768, 32767) as i16;
+        }
+        let bias = i32::from(soundbias & 0x3FE) * Self::STEP;
+        let mut level = (v + bias).clamp(0, 0x3FF * Self::STEP);
+        if self == SoundLimit::Exact {
+            // Nine bits at 32 KHz, down to six at 262 KHz.
+            let step = (Self::STEP * 2) << (soundbias >> 14);
+            level -= level % step;
+        }
+        (level - bias) as i16
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Fifo {
     data: Vec<i8>,
@@ -364,6 +397,9 @@ pub struct Bus {
     /// Smooth DirectSound between samples (core option). Output only.
     #[serde(skip)]
     pub fifo_smooth: bool,
+    /// How the console's output stage is imitated (core option).
+    #[serde(skip)]
+    pub sound_limit: SoundLimit,
     /// The game's own music engine, mixed again at the output rate ("Advance music quality").
     /// Output only: it reads the engine's state out of the machine's memory every frame.
     #[serde(skip)]
@@ -558,6 +594,7 @@ impl Bus {
         let mut bus = Bus {
             fifo_vol: [100; 2],
             fifo_smooth: false,
+            sound_limit: SoundLimit::default(),
             mp2k,
             fifo_out: Default::default(),
             gbp: false,
@@ -2135,6 +2172,7 @@ impl Bus {
         let cnth = self.io16(0x82);
         let psg_shift = [2, 1, 0, 0][(cnth & 3) as usize];
         let hq = self.mp2k.live;
+        let bias = self.io16(0x88);
         let mut i = before;
         while i + 1 < self.apu.samples.len() {
             if hq {
@@ -2160,8 +2198,8 @@ impl Bus {
                 if cnth & (0x100 << (n * 4)) != 0 { r += v }
                 if cnth & (0x200 << (n * 4)) != 0 { l += v }
             }
-            self.apu.samples[i] = l.clamp(-32768, 32767) as i16;
-            self.apu.samples[i + 1] = r.clamp(-32768, 32767) as i16;
+            self.apu.samples[i] = self.sound_limit.apply(l, bias);
+            self.apu.samples[i + 1] = self.sound_limit.apply(r, bias);
             i += 2;
         }
     }
@@ -2585,6 +2623,19 @@ impl Bus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sound_is_cut_off_where_the_console_cuts_it() {
+        use SoundLimit::{Clip, Exact, Off};
+        // Two recorded channels at full volume together ask for twice what ten bits hold.
+        assert_eq!((Clip.apply(32512, 0x200), Clip.apply(-32768, 0x200)), (511 * 32, -512 * 32));
+        assert_eq!((Off.apply(32512, 0x200), Off.apply(40000, 0x200)), (32512, 32767));
+        // The level it sits on moves what is left on either side.
+        assert_eq!((Clip.apply(9000, 0x300), Clip.apply(-9000, 0x300)), (255 * 32, -9000));
+        // Steps of two at nine bits, of sixteen at six.
+        assert_eq!((Exact.apply(100, 0x200), Exact.apply(100, 0xC200)), (64, 0));
+        assert_eq!((Exact.apply(0, 0x200), Exact.apply(-1, 0xC200)), (0, -512));
+    }
 
     #[test]
     fn game_boy_player_handshake_sets_the_motor() {

@@ -769,6 +769,7 @@ impl Core {
             g.bus.apu.chan_vol = s.chan_vol;
             g.bus.fifo_vol = s.fifo_vol;
             g.bus.fifo_smooth = s.gba_smooth;
+            g.bus.sound_limit = s.gba_sound_limit;
             if g.bus.mp2k.on != s.gba_music_hq {
                 g.bus.mp2k.on = s.gba_music_hq;
                 g.bus.mp2k.restart();

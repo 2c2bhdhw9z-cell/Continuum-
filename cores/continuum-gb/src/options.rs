@@ -217,6 +217,9 @@ const SPECS: &[Spec] = &[
     (c"audio", c"cboy_gba_smooth", c"Smooth Advance samples",
      c"Makes Advance sound less gritty but a little duller.",
      OFF_ON, c"off"),
+    (c"audio", c"cboy_gba_sound_limit", c"Advance loudness limit",
+     c"The console cuts off sound that gets too loud; Exact also adds its slight grain.",
+     &[(c"on", c"Like the console"), (c"exact", c"Exact"), (c"off", c"Off")], c"on"),
     (c"audio", c"cboy_interference", c"LCD buzz",
      c"Adds the faint buzz a real Game Boy's screen puts into its sound.",
      &[(c"0", c"Off"), (c"25", c"Faint"), (c"50", c"Medium"), (c"100", c"Loud")], c"0"),
@@ -439,6 +442,7 @@ pub struct Settings {
     pub lowpass: u8,
     pub highpass: bool,
     pub gba_smooth: bool,
+    pub gba_sound_limit: crate::gba::bus::SoundLimit,
     /// Play the music an Advance game mixes in software again at the output rate, instead of
     /// taking the game's own low-quality mix ("Advance music quality").
     pub gba_music_hq: bool,
@@ -570,7 +574,7 @@ impl Default for Settings {
             vba_compat: true, boot_rom: false, gba_bios_file: false, gba_save: None, gba_hardware: None,
             rtc_mode: RtcMode::Real, rtc_offset_hours: 0, dmg_palette: crate::ppu::SHADES, custom_palette: false,
             colorize: Colorize::Off, gbc_color: 0, gba_color: 0, blend: 0, sgb_border: true, volume: 100,
-            chan_vol: [100; 4], fifo_vol: [100; 2], lowpass: 0, highpass: true, gba_smooth: false,
+            chan_vol: [100; 4], fifo_vol: [100; 2], lowpass: 0, highpass: true, gba_smooth: false, gba_sound_limit: Default::default(),
             gba_music_hq: false,
             sample_rate: 48_000, turbo_period: 0, rumble: true, tilt: Source::Phone, gyro: Source::Phone,
             solar: Some(128), link_loopback: false, printer: false, frameskip: 0, run_ahead: 0, idle_skip: false, gb_idle_skip: false,
@@ -804,6 +808,11 @@ pub fn parse(get: impl Fn(&CStr) -> Option<String>, system_dir: Option<&str>) ->
     s.highpass = s.highpass_hz > 0.0;
     s.audio_hq = get(c"cboy_audio_quality").is_some_and(|v| v == "high");
     s.gba_smooth = on(c"cboy_gba_smooth", false);
+    s.gba_sound_limit = match get(c"cboy_gba_sound_limit").as_deref() {
+        Some("off") => crate::gba::bus::SoundLimit::Off,
+        Some("exact") => crate::gba::bus::SoundLimit::Exact,
+        _ => crate::gba::bus::SoundLimit::Clip,
+    };
     s.gba_music_hq = get(c"cboy_gba_music").is_some_and(|v| v == "high");
     s.sample_rate = get(c"cboy_sample_rate").and_then(|v| v.parse().ok()).filter(|r| [48_000, 44_100, 32_768].contains(r)).unwrap_or(48_000);
     s.turbo_period = get(c"cboy_turbo").and_then(|v| v.parse::<u32>().ok()).map_or(0, |per_s| (60 / per_s.max(1)).max(2));
@@ -1249,7 +1258,7 @@ mod tests {
             ("cboy_gbc_color", "soft"), ("cboy_gba_color", "tv"), ("cboy_blend", "heavy"), ("cboy_sgb_border", "off"),
             ("cboy_volume", "50"), ("cboy_vol_sq1", "0"), ("cboy_vol_sq2", "25"), ("cboy_vol_wave", "75"),
             ("cboy_vol_noise", "50"), ("cboy_vol_fifo_a", "25"), ("cboy_vol_fifo_b", "0"), ("cboy_lowpass", "strong"),
-            ("cboy_highpass", "off"), ("cboy_gba_smooth", "on"), ("cboy_gba_music", "high"), ("cboy_sample_rate", "32768"), ("cboy_turbo", "10"),
+            ("cboy_highpass", "off"), ("cboy_gba_smooth", "on"), ("cboy_gba_sound_limit", "exact"), ("cboy_gba_music", "high"), ("cboy_sample_rate", "32768"), ("cboy_turbo", "10"),
             ("cboy_rumble", "off"), ("cboy_tilt_source", "stick"), ("cboy_gyro_source", "off"), ("cboy_solar", "100"),
             ("cboy_link", "loopback"), ("cboy_frameskip", "2"), ("cboy_run_ahead", "1"), ("cboy_idle_skip", "on"),
             ("cboy_layer_bg", "off"), ("cboy_layer_window", "off"), ("cboy_layer_obj", "off"), ("cboy_layer_bg0", "off"),
