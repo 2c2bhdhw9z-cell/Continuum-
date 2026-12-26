@@ -1,4 +1,4 @@
-//! Headless driver for the mGBA suite's Video tests (scripts/mgba-suite-build/build/suite.gba).
+//! Headless driver for the mGBA suite's Video tests (its published ROM).
 //! The Video suite has no pass/fail counters: each test shows an ACTUAL picture, and
 //! Right/A toggles to the EXPECTED picture drawn by hand from real-hardware behaviour.
 //! This driver captures both framebuffers headlessly and diffs them pixel by pixel, so a
@@ -11,6 +11,7 @@ use continuum_gb::gba::Gba;
 
 const KEY_A: u16 = 0x0001;
 const KEY_B: u16 = 0x0002;
+const KEY_START: u16 = 0x0008;
 const KEY_RIGHT: u16 = 0x0010;
 const KEY_DOWN: u16 = 0x0080;
 
@@ -78,8 +79,8 @@ fn bands(per_line: &[usize]) -> Vec<(usize, usize, usize)> {
 }
 
 fn main() {
-    let rom = std::fs::read("scripts/mgba-suite-build/build/suite.gba")
-        .expect("build suite.gba first: ./scripts/mgba-suite-build/build.sh");
+    let rom = std::fs::read("test-roms/mgba-suite-rom/suite.gba")
+        .expect("run scripts/fetch-test-roms.sh first");
     let mut npass = 0;
     for (i, name) in TESTS.iter().enumerate() {
         let mut gba = Gba::new(rom.clone());
@@ -92,6 +93,7 @@ fn main() {
             press(&mut gba, KEY_DOWN);
         }
         press(&mut gba, KEY_A); // show test i (ACTUAL first)
+        press(&mut gba, KEY_START); // the label at the bottom says which picture this is: hide it
         settle(&mut gba, 10);
         let actual = gba.bus.ppu.frame.clone();
         press(&mut gba, KEY_RIGHT); // toggle to EXPECTED

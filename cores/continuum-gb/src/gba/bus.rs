@@ -17,6 +17,10 @@ use crate::apu::Apu;
 pub const CPU_HZ: u64 = 16_777_216;
 pub(super) const LINE: u32 = 1232;
 const HBLANK_AT: u32 = 1006;
+/// The first of a line's 240 dots comes this many cycles into it; the last ends at HBlank.
+const FIRST_DOT_AT: u32 = HBLANK_AT - 4 * W as u32;
+/// When a line reads which backgrounds are on: before its first dot.
+const BG_LATCH_AT: u32 = 40;
 const FRAME: u64 = LINE as u64 * 228;
 
 pub const IRQ_VBLANK: u16 = 1;
@@ -391,16 +395,13 @@ pub struct Bus {
     /// the first HBlank, when the live OAM is used instead. Not saved.
     #[serde(skip)]
     oam_snap: Vec<u8>,
-    /// The background-enable bits (DISPCNT 8-11) as they stand for the line being drawn:
-    /// enabling a background takes three lines to reach the picture, disabling one takes
-    /// one. Not saved; re-synced from DISPCNT on load.
+    /// The background-enable bits (DISPCNT 8-11) each of the last three lines read, newest
+    /// first, and the line the newest is from. Not saved; re-synced from DISPCNT on load.
     #[serde(skip)]
-    bg_bits: u16,
-    /// Pending enable changes: (absolute line they take effect on, background 0-3, on).
-    /// A later write to the same background replaces an earlier pending one. Not saved.
+    bg_latch: [u16; 3],
     #[serde(skip)]
-    bg_queue: Vec<(u64, u8, bool)>,
-    /// Absolute line counter (never wraps), so queued effects survive the 228-line wrap.
+    bg_latched: u64,
+    /// Absolute line counter (never wraps), so what is dated by it survives the 228-line wrap.
     #[serde(skip)]
     line_abs: u64,
     /// When each sound queue's refill is due (0 = none asked for).
@@ -569,8 +570,8 @@ impl Bus {
             span_line: -1,
             span_x: 0,
             oam_snap: Vec::new(),
-            bg_bits: 0,
-            bg_queue: Vec::new(),
+            bg_latch: [0; 3],
+            bg_latched: 0,
             line_abs: 0,
             fifo_due: [0; 2],
             in_dma: false,
@@ -1597,36 +1598,9 @@ impl Bus {
         }
         match a {
             0 => {
-                // Background enables reach the picture late: a background switched on takes
-                // three lines to appear, one switched off takes one line to go. The live
-                // register changes at once (mode, forced blank and the rest are immediate);
-                // only bits 8-11 are queued, per background, the latest write winning.
-                let old = self.io16(0);
+                // What each line has latched so far, it latched with the old value.
+                self.latch_bg();
                 self.set_io16(0, v);
-                let changed = (old ^ v) & 0xF00;
-                if changed != 0 {
-                    for b in 0..4u8 {
-                        let bit = 0x100u16 << b;
-                        if changed & bit != 0 {
-                            let on = v & bit != 0;
-                            let delay = if on { 3 } else { 1 };
-                            // The enable is latched once a line, at the first dot of HDraw, so a
-                            // write in the first dots of a line belongs to the latch that has just
-                            // been taken and is dated from the line before. A game that waits on
-                            // the HBlank flag lands exactly there (`while (DISPCNT & HBL);` and then
-                            // the write), and dating it from the line it arrives in puts its
-                            // enable one line late: the mGBA suite's "Layer toggle 2" differs on
-                            // precisely those lines (VCOUNT 0x40 + 3, 0x49 + 3, ... and no others).
-                            let from = if self.line_cycle < 4 {
-                                self.line_abs.saturating_sub(1)
-                            } else {
-                                self.line_abs
-                            };
-                            self.bg_queue.retain(|&(_, qb, _)| qb != b);
-                            self.bg_queue.push((from + delay, b, on));
-                        }
-                    }
-                }
             }
             0x04 => {
                 let cur = self.io16(4);
@@ -2451,32 +2425,30 @@ impl Bus {
     /// The background enables as they stand after a state load: the live DISPCNT, with no
     /// change pending and no span open. (A state made mid-line re-renders the line whole.)
     pub fn sync_bg_bits(&mut self) {
-        self.bg_bits = self.io16(0) & 0xF00;
-        self.bg_queue.clear();
+        self.bg_latch = [self.io16(0) & 0xF00; 3];
+        self.bg_latched = self.line_abs;
         self.span_line = -1;
         self.span_x = 0;
         self.oam_snap.clear();
     }
 
-    /// Applies the background-enable changes whose line has come. This runs at render time
-    /// (a span flush, or HBlank), not at the line edge: a write made during the line itself
-    /// can still supersede a change queued for that line before the line is drawn.
-    fn apply_bg_queue(&mut self) {
-        let now = self.line_abs;
-        let mut i = 0;
-        while i < self.bg_queue.len() {
-            let (at, b, on) = self.bg_queue[i];
-            if at <= now {
-                self.bg_queue.remove(i);
-                if on {
-                    self.bg_bits |= 0x100 << b;
-                } else {
-                    self.bg_bits &= !(0x100 << b);
-                }
-            } else {
-                i += 1;
-            }
+    /// Takes the background enables into the latches for every line begun since the last time.
+    /// Each line reads DISPCNT's bits once, shortly before its first dot, and a background is
+    /// drawn from what was read two lines earlier: one switched on takes that long to appear.
+    fn latch_bg(&mut self) {
+        let upto = if self.line_cycle >= BG_LATCH_AT { self.line_abs } else { self.line_abs.saturating_sub(1) };
+        let bits = self.io16(0) & 0xF00;
+        for _ in 0..upto.saturating_sub(self.bg_latched).min(3) {
+            self.bg_latch = [bits, self.bg_latch[0], self.bg_latch[1]];
         }
+        self.bg_latched = self.bg_latched.max(upto);
+    }
+
+    /// The backgrounds that show at this moment: the latched ones that DISPCNT still has on, so
+    /// one switched off goes at once, and one switched back on within two lines comes back.
+    fn bg_showing(&mut self) -> u16 {
+        self.latch_bg();
+        self.bg_latch[2] & self.io16(0)
     }
 
     /// Renders the dots of the current line up to the dot the machine has reached, with the
@@ -2493,17 +2465,16 @@ impl Bus {
             self.span_line = self.line as i32;
             self.span_x = 0;
         }
-        let x = (self.line_cycle / 4).min(240);
+        let x = (self.line_cycle.saturating_sub(FIRST_DOT_AT) / 4).min(240);
         if x <= self.span_x {
             return;
         }
         let y = self.line as usize;
         let x0 = self.span_x as usize;
         let x1 = x as usize;
-        self.apply_bg_queue();
+        let bg = self.bg_showing();
         let (io, vram, pal) = (&self.io, &self.vram, &self.pal);
         let oam = if self.oam_snap.is_empty() { &self.oam } else { &self.oam_snap };
-        let bg = self.bg_bits;
         self.ppu.render_span(io, vram, pal, oam, y, x0, x1, bg);
         self.span_x = x;
     }
@@ -2515,11 +2486,10 @@ impl Bus {
             let y = self.line as usize;
             let x0 = if self.span_line == self.line as i32 { self.span_x as usize } else { 0 };
             if x0 < W {
-                self.apply_bg_queue();
+                let bg = self.bg_showing();
                 let (io, vram, pal) = (&self.io, &self.vram, &self.pal);
                 let oam = if self.oam_snap.is_empty() { &self.oam } else { &self.oam_snap };
-                let bg = self.bg_bits;
-                self.ppu.render_span(io, vram, pal, oam, y, x0, W, bg);
+                        self.ppu.render_span(io, vram, pal, oam, y, x0, W, bg);
             }
             self.span_line = -1;
             self.span_x = 0;

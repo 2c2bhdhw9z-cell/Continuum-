@@ -364,11 +364,14 @@ impl Ppu {
             if dy >= bh {
                 continue;
             }
+            // The object the time runs out on is drawn up to where it ran out.
+            let mut reach = bw;
             if limit {
-                budget -= if affine { 10 + 2 * bw } else { w };
-                if budget < 0 {
+                if budget <= 0 {
                     break;
                 }
+                reach = bw.min(if affine { (budget - 10) / 2 } else { budget });
+                budget -= if affine { 10 + 2 * bw } else { w };
             }
             let mut ox = i32::from(a1 & 0x1FF);
             if ox >= 240 {
@@ -389,7 +392,7 @@ impl Ppu {
             } else {
                 (0, 0, 0, 0)
             };
-            for sx in 0..bw {
+            for sx in 0..reach {
                 let x = ox + sx;
                 if !(0..W as i32).contains(&x) {
                     continue;
@@ -940,7 +943,7 @@ mod tests {
     }
 
     /// The sprite budget is on by default: eighteen 64-wide sprites fill a line's 1210
-    /// cycles, so the nineteenth is not drawn. Switched off, every sprite is drawn.
+    /// cycles but 58, so the nineteenth is cut off 58 dots in. Switched off, every sprite is drawn.
     #[test]
     fn sprite_budget_is_on_by_default() {
         assert!(Ppu::default().obj_limit, "the budget must be on unless switched off");
@@ -958,12 +961,13 @@ mod tests {
             w16(&mut s.oam, i * 8 + 4, (i * 64) as u16 | (bank as u16) << 12); // tile, bank
             w16(&mut s.pal, 0x200 + bank * 32 + 2, (bank + 1) as u16);
         }
-        // Pixel 200,0 is covered by sprites 18 and 19 and by no earlier one (17 ends at
-        // 200), so it shows sprite 18's colour only when the budget is off: bank 2,
-        // colour 1, value 3.
+        // Dots 200 to 207 are covered by sprites 18 and 19 and by no earlier one (17 ends at
+        // 200). Sprite 18 starts at 144, so its 58 dots end at 201 and 202 shows its colour
+        // only when the budget is off: bank 2, colour 1, value 3.
         let colour18 = to_xrgb(3);
-        assert_eq!(s.frame_limit(0, false)[200], colour18, "budget off draws sprite 18");
-        assert_eq!(s.frame_limit(0, true)[200], 0, "budget on leaves it the backdrop");
-        assert_eq!(s.frame(0)[200], 0, "and the default is the budget on");
+        assert_eq!(s.frame_limit(0, false)[202], colour18, "budget off draws sprite 18");
+        assert_eq!(s.frame_limit(0, true)[201], colour18, "the part there was time for");
+        assert_eq!(s.frame_limit(0, true)[202], 0, "budget on leaves the rest the backdrop");
+        assert_eq!(s.frame(0)[202], 0, "and the default is the budget on");
     }
 }

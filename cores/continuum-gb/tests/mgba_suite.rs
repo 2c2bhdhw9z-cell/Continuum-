@@ -13,6 +13,7 @@ use continuum_gb::gba::Gba;
 use std::path::PathBuf;
 
 const KEY_A: u16 = 0x0001;
+const KEY_START: u16 = 0x0008;
 const KEY_RIGHT: u16 = 0x0010;
 const KEY_DOWN: u16 = 0x0080;
 
@@ -139,4 +140,58 @@ fn mgba_suite() {
     }
     println!("MGBA total: {p}/{t}");
     assert!(low.is_empty(), "fewer pass than before: {low:?}");
+}
+
+/// The Video part has no counters: each test draws a picture and, one press to the right, the
+/// same picture as a console shows it. The second number is how many of its 38,400 dots may
+/// differ.
+///
+/// "Layer toggle 2" is 14 dots off, the first eight on lines 65 and 146: a background switched
+/// on as the line starts shows a tile left over from the last line it was on.
+const PICTURES: [(&str, usize); 7] = [
+    ("Basic Mode 3", 0),
+    ("Basic Mode 4", 0),
+    ("Degenerate OBJ transforms", 0),
+    ("Layer toggle", 0),
+    ("Layer toggle 2", 14),
+    ("OAM Update Delay", 0),
+    ("Window offscreen reset", 0),
+];
+
+fn picture_differs(rom: &[u8], i: usize) -> usize {
+    let mut gba = Gba::new(rom.to_vec());
+    gba.bus.ppu.obj_limit = true;
+    frames(&mut gba, 60);
+    for _ in 0..FLOOR.len() {
+        press(&mut gba, KEY_DOWN);
+    }
+    press(&mut gba, KEY_A);
+    for _ in 0..i {
+        press(&mut gba, KEY_DOWN);
+    }
+    press(&mut gba, KEY_A);
+    press(&mut gba, KEY_START); // hides the label that says which of the two this is
+    frames(&mut gba, 10);
+    let ours = gba.bus.ppu.frame.clone();
+    assert!(ours.iter().any(|p| *p != ours[0]), "{}: nothing drawn", PICTURES[i].0);
+    press(&mut gba, KEY_RIGHT);
+    frames(&mut gba, 10);
+    ours.iter().zip(&gba.bus.ppu.frame).filter(|(a, b)| a != b).count()
+}
+
+#[test]
+fn mgba_suite_pictures() {
+    let Some(rom) = rom() else {
+        eprintln!("SKIPPED: test-roms/mgba-suite-rom/suite.gba not found (run scripts/fetch-test-roms.sh)");
+        return;
+    };
+    let mut worse = Vec::new();
+    for (i, (name, allowed)) in PICTURES.iter().enumerate() {
+        let n = picture_differs(&rom, i);
+        println!("MGBA Video {name}: {}", if n == 0 { "PASS".into() } else { format!("FAIL {n} dots differ") });
+        if n > *allowed {
+            worse.push(format!("{name}: {n} dots, was {allowed}"));
+        }
+    }
+    assert!(worse.is_empty(), "{worse:?}");
 }

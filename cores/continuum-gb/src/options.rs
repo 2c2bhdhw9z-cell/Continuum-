@@ -191,8 +191,8 @@ const SPECS: &[Spec] = &[
      c"Off stops busy scenes flickering by drawing everything, which a real Game Boy couldn't.",
      ON_OFF, c"on"),
     (c"video", c"cboy_gba_sprite_limit", c"Advance sprite flicker",
-     c"On drops things from very busy scenes like a real Advance did, and Off draws everything.",
-     OFF_ON, c"off"),
+     c"Off stops very busy scenes dropping things by drawing everything, which a real Advance couldn't.",
+     ON_OFF, c"on"),
     // Sound
     (c"audio", c"cboy_volume", c"Volume", c"", PCT, c"100"),
     (c"audio", c"cboy_vol_sq1", c"Pulse channel 1", c"", PCT, c"100"),
@@ -573,7 +573,7 @@ impl Default for Settings {
             gb_layers: 7, gba_layers: 0xFF, gba_bios_skip_logo: false, border_always: false, color_temp: 0,
             contrast: 0, dark: 0, highpass_hz: 28.0, audio_hq: false, rumble_strength: 100, motion_scale: 1.0,
             opposing: false, stick_dpad: false, sprite_limit: true, sgb_pal: false, auto_sgb: false, cgb_rev0: false, cgb_rev: crate::ppu::CgbRev::E, stick_deadzone: 0.15, swap_stick: false,
-            frameskip_threshold: 85, frameskip_interval: 1, gba_obj_limit: false, force_color: false, gbp: false, gbc_light: 0, frameskip_auto: false, interference: 0,
+            frameskip_threshold: 85, frameskip_interval: 1, gba_obj_limit: true, force_color: false, gbp: false, gbc_light: 0, frameskip_auto: false, interference: 0,
             exact_renderer: true,
             gba_wireless: true,
             dual: false, dual_side_by_side: false, dual_show: Which::Both, dual_swap: false, dual_audio: Which::First,
@@ -738,7 +738,7 @@ pub fn parse(get: impl Fn(&CStr) -> Option<String>, system_dir: Option<&str>) ->
     s.swap_stick = on(c"cboy_swap_stick", false);
     s.frameskip_threshold = get(c"cboy_frameskip_threshold").and_then(|v| v.parse().ok()).unwrap_or(85).clamp(30, 100);
     s.frameskip_interval = get(c"cboy_frameskip_interval").and_then(|v| v.parse().ok()).unwrap_or(1).clamp(1, 9);
-    s.gba_obj_limit = on(c"cboy_gba_sprite_limit", false);
+    s.gba_obj_limit = on(c"cboy_gba_sprite_limit", true);
     s.force_color = on(c"cboy_force_color", false);
     s.gbp = on(c"cboy_gbp", false);
     s.gbc_light = match get(c"cboy_gbc_light").as_deref() { Some("above") => 1, Some("below") => -1, _ => 0 };
@@ -1276,9 +1276,9 @@ mod tests {
         assert_eq!(t.gba_layers, 0b0101_1111);
         let u = settings(&[("cboy_gb_model", "sgb_pal"), ("cboy_frameskip", "auto"), ("cboy_interference", "50")]);
         let n = settings(&[("cboy_stick_deadzone", "30"), ("cboy_swap_stick", "on"), ("cboy_frameskip_threshold", "60"),
-            ("cboy_frameskip_interval", "3"), ("cboy_gba_sprite_limit", "on"), ("cboy_force_color", "on"), ("cboy_gbc_light", "above")]);
+            ("cboy_frameskip_interval", "3"), ("cboy_gba_sprite_limit", "off"), ("cboy_force_color", "on"), ("cboy_gbc_light", "above")]);
         assert_eq!((n.stick_deadzone, n.swap_stick, n.frameskip_threshold, n.frameskip_interval), (0.3, true, 60, 3));
-        assert!(n.gba_obj_limit && n.force_color && n.gbc_light == 1);
+        assert!(!n.gba_obj_limit && n.force_color && n.gbc_light == 1);
         let w = 0x00C0C0C0;
         assert!(correct_lit(w, Look::GbcScreen, 1) > correct_lit(w, Look::GbcScreen, 0));
         assert!(correct_lit(w, Look::GbcScreen, -1) < correct_lit(w, Look::GbcScreen, 0));
