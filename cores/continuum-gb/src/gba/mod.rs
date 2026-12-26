@@ -102,13 +102,17 @@ impl Gba {
         }
         if self.bus.halted {
             if self.bus.wake() {
+                if !self.bus.real_bios {
+                    // The BIOS call's own `bx lr` finishes before an interrupt can be taken.
+                    self.bus.idle(bios::WAIT_RETURN);
+                }
                 if !self.bus.irq_line() {
                     // A flag came up that no handler will be entered for (IME off, or the
                     // processor told to ignore interrupts): the wait simply ends and the game
                     // carries on where it left off.
                     if let Some(back) = self.bus.halt_return.take() {
                         self.cpu.pc = back;
-                        self.bus.idle(bios::WAIT_END);
+                        self.bus.idle(bios::WAIT_END - bios::WAIT_RETURN);
                     }
                 }
                 self.cpu.pipe.at = None;

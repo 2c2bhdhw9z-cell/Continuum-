@@ -521,6 +521,9 @@ pub struct Bus {
     /// The cycle each timer's reload value was last written to land on, and the value it had.
     #[serde(skip)]
     reload_was: [(u64, u16); 4],
+    /// The last cycle a timer switched on still reads as it stood before, and that count.
+    #[serde(skip)]
+    counter_was: [(u64, u16); 4],
     /// Speed only, never saved: the earliest cycle a DMA is due (`u64::MAX`: none is).
     #[serde(skip)]
     next_dma: u64,
@@ -622,6 +625,7 @@ impl Bus {
             next_dma: u64::MAX,
             dma_armed: false,
             reload_was: [(0, 0); 4],
+            counter_was: [(0, 0); 4],
             fast_until: 0,
             lazy_sound: 0,
             #[cfg(feature = "bus_script")]
@@ -692,6 +696,9 @@ impl Bus {
 
     pub fn post_bios(&mut self) {
         self.io[0x300] = 1; // POSTFLG
+        // The start-up jingle used timer 0, and stopped it where it stood. The low byte is what
+        // Alyosha's `timer_reset` finds there on a console; the high byte is not known.
+        self.timers[0].counter = 0xFF8B;
         self.io[0x88] = 0x00;
         self.io[0x89] = 0x02; // SOUNDBIAS $200
         // BG2/BG3 affine identity.
@@ -1013,6 +1020,35 @@ impl Bus {
         eprintln!("  {:6} idle +{n}", self.now());
         self.spend(n);
         self.tm.after_code = false;
+    }
+
+    /// Cycles the BIOS spends running its own instructions. Unlike the inside of a multiply these
+    /// use the bus every cycle, so a DMA holds them up.
+    pub fn bios_busy(&mut self, n: u32) {
+        if self.next_dma >= self.now() + u64::from(n) && !self.dma_armed {
+            return self.idle(n);
+        }
+        for _ in 0..n {
+            self.dma_catch_up();
+            if self.halted {
+                // That DMA wrote HALTCNT. The bus's cycle of handing back comes after the wait.
+                self.sit_out_halt();
+                self.idle_only(1);
+            }
+            self.idle_only(1);
+            self.run_pending();
+        }
+        self.lines.looked = self.now() - 1;
+    }
+
+    /// Sits out a halt begun in the middle of a BIOS call by what the call wrote (HALTCNT under
+    /// a CpuSet). Gives up after a few frames so that a halt nothing ends still hands back to
+    /// the caller, halted.
+    pub fn sit_out_halt(&mut self) {
+        let end = self.now() + 4 * u64::from(super::FRAME_CYCLES);
+        while self.halted && !self.wake() && self.now() < end {
+            self.halt_skip();
+        }
     }
 
     #[inline(never)]
@@ -1542,7 +1578,11 @@ impl Bus {
             0x48 | 0x4A => self.io16(a) & 0x3F3F,
             0x50 => self.io16(a) & 0x3FFF,
             0x52 => self.io16(a) & 0x1F1F,
-            0x100 | 0x104 | 0x108 | 0x10C => self.timer_count((a - 0x100) / 4, self.cycles),
+            0x100 | 0x104 | 0x108 | 0x10C => {
+                let i = (a - 0x100) / 4;
+                let (until, old) = self.counter_was[i];
+                if self.cycles <= until { old } else { self.timer_count(i, self.cycles) }
+            }
             0x102 | 0x106 | 0x10A | 0x10E => self.timers[(a - 0x100) / 4].ctrl,
             0x120..=0x12B | 0x134 | 0x140..=0x15F => self.sio_read(a),
             0x130 => 0x3FF & !self.keys,
@@ -2200,6 +2240,7 @@ impl Bus {
                 self.tm.timer_at[i] = now;
                 return;
             }
+            self.counter_was[i] = (now, self.timers[i].counter);
             self.timers[i].counter = self.timers[i].reload;
             self.tm.timer_at[i] = boundary + 1;
         } else {

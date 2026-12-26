@@ -21,8 +21,15 @@ fn wr32(bus: &mut Bus, a: u32, v: u32) {
 const CALL: u32 = 38;
 /// The part of that which comes after the interrupt a Halt waited for.
 pub const WAIT_END: u32 = 18;
+/// The part of that before the interrupt is taken.
+pub const WAIT_RETURN: u32 = 3;
 /// The same for IntrWait, which looks at the flags once more before it returns.
-const INTR_WAIT_END: u32 = 37;
+const INTR_WAIT_END: u32 = 34;
+
+/// CpuSet checking what it was given and choosing its loop, and finding its way out again.
+/// Measured by the hw-test program `haltcnt` and by Alyosha's `cpy_data_bios`.
+const CPU_SET_BEGIN: u32 = 26;
+const CPU_SET_END: u32 = 25;
 
 pub fn swi(cpu: &mut Cpu, bus: &mut Bus, n: u32) {
     bus.bios_latch = 0xE3A0_2004;
@@ -787,6 +794,7 @@ fn cpu_set(bus: &mut Bus, src: u32, dst: u32, ctl: u32) {
         if word { bus.read32(a) } else { (bus.read16(a) >> ((a & 1) * 8)) & 0xFFFF }
     };
     let (mut s, mut d) = (src, dst);
+    bus.idle(CPU_SET_BEGIN);
     let mut v = if fixed && count > 0 { read(bus, s) } else { 0 };
     for _ in 0..count {
         if !fixed {
@@ -798,10 +806,21 @@ fn cpu_set(bus: &mut Bus, src: u32, dst: u32, ctl: u32) {
         } else {
             bus.write16(d, v as u16);
         }
+        if bus.halted {
+            // The halt takes hold after the write's own cycle and the next.
+            bus.idle(2);
+            bus.sit_out_halt();
+        }
         d = d.wrapping_add(step);
-        // The loop around the copy: compare, load, store, branch.
-        bus.idle(if fixed { 5 } else { 7 });
+        // The loop around the copy: compare, load, store, (step on,) branch.
+        bus.bios_busy(match (fixed, word) {
+            (false, false) => 9,
+            (false, true) => 8,
+            (true, false) => 7,
+            (true, true) => 6,
+        });
     }
+    bus.idle(CPU_SET_END);
 }
 
 /// Copies or fills eight words at a time, each eight in one block transfer.

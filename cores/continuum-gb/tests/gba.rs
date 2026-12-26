@@ -504,18 +504,13 @@ fn bios_sound_driver() {
 /// against a real console. Like jsmolka's, a test ends in `B .` with r12 = 0 when it passed
 /// (or a failed test's number, or the time it measured). All pass but these.
 const ALYOSHA_FAIL: &[&str] = &[
-    "Serial/serial_time_start_bit_2.gba",
     "fifo_dma/fifo.gba",
-    "irq/halt_pc.gba",
     "irq/halt_pc_2.gba",
     "irq/halt_pc_3.gba",
     "irq/halt_pc_4.gba",
     "ppu/Sprite_Disable_Midline.gba",
     "ppu/Sprite_Disable_on_VRAM_Access.gba",
     "ppu/stripes_x_offset.gba",
-    "timer/timer_reset.gba",
-    "timing/cpy_data_bios.gba",
-    "timing/dma_from_bios.gba",
     "unsafe/prefetcher_branch_thumb_arm_2.gba",
 ];
 
@@ -835,25 +830,22 @@ fn hw_test_report() {
     }
 }
 
-/// The hw-test ROMs that fully pass on cBoy. This list only ever grows. Pinned P5 Item 3
-/// (2026-11-25): 4 of 25 — the two archive IRQ-cancellation tests that pass, the DMA
-/// non-sequential-access test, and the timer start/stop test. Pinned P7 (2026-11-25):
-/// 6 of 25 — plus the DMA start-delay test (DMA0 startup is +4 cycles, channels 1-3
-/// +2) and the IRQ-delay test (IE/IME writes restart the delay for an already-pending
-/// flag, and an IRQ within 2 cycles of the write is committed, not cancelled). The 11 failing ROMs are
-/// real timing gaps (IRQ service 3-10 cycles early; DMA start-delay 2 cycles early;
-/// DMA decrement-boundary ±2; HALTCNT wildly off; PPU STAT/VCOUNT flag timing returning
-/// -1/0; VRAM mirror mode 3; timer reload edge cases), each printed in full by the
-/// report test. The 10 no-text ROMs are visual-only (mode2/3/4, bgpd, bgx,
-/// dispcnt-latch, greenswap, sprite-hmosaic) or menu-driven timing sweeps that dump a
-/// table to SRAM (ram-access-timing, status-irq-dma), not pass/fail tests.
+/// The hw-test ROMs that fully pass on cBoy. This list only ever grows. The one text ROM not on
+/// it is `exact-timing`, 6 of its 7: a DMA3 transfer in it reads two cycles long. The 10 no-text
+/// ROMs are visual-only (mode2/3/4, bgpd, bgx, dispcnt-latch, greenswap, sprite-hmosaic) or
+/// menu-driven timing sweeps that dump a table to SRAM (ram-access-timing, status-irq-dma), not
+/// pass/fail tests.
 const HW_TEST_PASSING: &[&str] = &[
     "archive/irq/cancel-irq-ie/cancel-irq-ie.gba",
     "archive/irq/cancel-irq-if/cancel-irq-if.gba",
     "archive/irq/cancel-irq-ime/cancel-irq-ime.gba",
+    "archive/ppu/basic-timing/basic-timing.gba",
+    "bus/128kb-boundary/128kb-boundary.gba",
+    "dma/burst-into-tears/burst-into-tears.gba",
     "dma/force-nseq-access/force-nseq-access.gba",
     "dma/latch/latch.gba",
     "dma/start-delay/start-delay.gba",
+    "haltcnt/haltcnt.gba",
     "irq/irq-delay/irq-delay.gba",
     "ppu/vram-mirror/vram-mirror.gba",
     "timer/reload/reload.gba",
