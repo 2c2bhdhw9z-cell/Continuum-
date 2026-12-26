@@ -5,7 +5,32 @@ Paste this to start a new chat:
 > Continue Continuum (repo 2c2bhdhw9z-cell/Continuum-). Read `.kiro/steering/owner-rules.md`,
 > then `.kiro/notes/HANDOFF.md`, then carry on.
 
-## START HERE (25 December 2026, evening Eastern): cBoy's Game Boy timing, rebuilt
+## START HERE (26 December 2026, early morning Eastern): the owner's seven cBoy fixes
+
+All on master with `[skip ci]`, in no install yet. They go in the build after 260 with the two
+rounds below, when the owner says yes. The Swift edits have only had their syntax checked.
+
+- **Achievements:** cBoy sends `SET_MEMORY_MAPS` (`src/memory_map.rs`). Before, Game Boy work RAM
+  was missing and Advance RAM shifted. No live achievement tried.
+- **Advance timers, DMA, interrupts, open bus:** the official mGBA suite went 6,094 to 6,997 of
+  7,002 (`tests/mgba_suite.rs`). Use that ROM, not `scripts/mgba-suite-build`: the suite's expected
+  numbers belong to the official compile, and ours scores 6,340 for that reason alone. A copy that
+  never ends hands back control after a frame's cycles instead of freezing.
+- **Cartridge parts are flags** (`gba/gpio.rs`): Boktai has its clock and its sun together, WarioWare
+  Twisted its gyro and rumble. Old save states load.
+- **Pictures:** a background switches on through a three-line latch. "Layer toggle 2" is still 14
+  dots off. The Advance's per-line sprite limit is on by default.
+- **Sound:** the engine stretches the sound by up to 2% to hold the phone's queue at one depth
+  (`audio/rate.rs`, switch "Steady sound" in Settings, Sound), its rate conversion is a sinc filter,
+  and cBoy's FIFO A and B go through a band-limited filter (`gba/fifo_filter.rs`).
+- **Game Boy Printer:** core setting `cboy_printer`, off by default. The core writes PNGs to
+  `<save dir>/Game Boy Printer`; `collectPrints` in ContinuumApp.swift moves them to Files.
+- **Tests:** `cores/continuum-gb/scripts/test-all.sh` runs everything. A missing ROM is a failure,
+  or a named SKIPPED line with `CBOY_ALLOW_SKIPS=1` (the build uses that). SingleStepTests runs.
+- **Left:** five mGBA edge cases (Break, Hblank, Flip 1 to 3), interrupts during DMA stalls and
+  direct HALTCNT writes, and the Game Boy items under the next heading.
+
+## Earlier (25 December 2026, evening Eastern): cBoy's Game Boy timing, rebuilt
 
 Pushed with `[skip ci]`, in no install yet: it goes in the build after 260, with the other cores'
 round below, when the owner says yes.

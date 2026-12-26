@@ -4422,8 +4422,7 @@ final class EngineHost: ObservableObject {
             return
         }
         // Folders are never scanned: Not games, Older copies, Manuals, Amiibo, Screenshots and
-        // Game Boy Printer
-        // all live here, and nothing in them is a Library row.
+        // Game Boy Printer all live here, and nothing in them is a Library row.
         let files = contents.filter {
             (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true
         }

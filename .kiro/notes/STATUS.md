@@ -1,5 +1,13 @@
 # What is finished, and what is not
 
+**26 December 2026, early morning Eastern: the owner's cBoy fix list. On master, in no install yet.**
+- Achievements read the right memory, a copy that never ends can't freeze a game, Advance timers and
+  copies follow the console (6,997 of 7,002 checks, 6,094 before), Boktai has its clock and its sun
+  together, sprites flicker where the console's do, and the Game Boy Printer can be switched on.
+- Sound for every console is held steady by a tiny change of speed, with its own switch.
+- **Built, untested**: no phone has seen it. Steps D to J under "The install after that one" in
+  TESTING.md.
+
 **25 December 2026, evening Eastern: cBoy's Game Boy and Color timing rebuilt. On master, in no install yet.**
 - Of 5,225 checks recorded from a real Game Boy and a real Color, 4,895 now come out right (3,103
   before). Two test pictures that were a line or a dot off now match exactly. Old save states load.

@@ -35,6 +35,19 @@ B. Before you install, make a save state in one Game Boy game on cBoy. After ins
 C. Open a game with a status bar or a moving background (Zelda: Link's Awakening, Pokémon). The bar
    stays still and nothing flickers or tears.
 
+D. Achievements: sign in, open a Game Boy Advance or Game Boy game on cBoy that has easy early ones,
+   and earn one. It pops up when it should, and none pop up for nothing.
+E. Open Boktai. The clock is right, and changing the sunlight setting changes the sun in the game.
+F. Play a busy Advance action game. Sprites may flicker when many share a line, as on the console. If
+   you don't like it: ⋯, Core settings, turn the sprite limit off.
+G. Play any game for ten minutes with sound. No crackles, and the music doesn't sound wobbly. Then
+   turn Steady sound off (Settings, Sound) and say which is better.
+H. Listen to an Advance game with voices or drums. They sound cleaner, with less hiss.
+I. Printer: in a Game Boy game that prints (Pokémon Yellow's Pokédex, Game Boy Camera), ⋯, Core
+   settings, Game Boy Printer, on. Print something. The picture is in Files, Continuum, Game Boy
+   Printer.
+J. Load an Advance save state from before this install. It carries on where you were.
+
 The other cores:
 
 
