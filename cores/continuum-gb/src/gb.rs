@@ -1265,7 +1265,7 @@ mod tests {
         let t0 = b.cycles;
         b.raw_write(0xFF55, 0x01); // GDMA, 2 blocks
         assert_eq!(b.ppu.vram[0x100], 0, "asked for");
-        b.run_hdma(); // as the CPU does once it has read the next opcode
+        b.run_hdma(false); // as the CPU does once it has read the next opcode
         assert_eq!(b.cycles - t0, 16 * 4 + 4);
         assert_eq!(b.ppu.vram[0x100], 1);
         assert_eq!(b.ppu.vram[0x11F], 0x20);
@@ -1280,7 +1280,7 @@ mod tests {
         assert_eq!(b.raw_read(0xFF55), 0x01);
         for _ in 0..(456 * 3 / 4) {
             b.tick();
-            b.run_hdma();
+            b.run_hdma(false);
         }
         assert_eq!(b.raw_read(0xFF55), 0xFF);
         assert_eq!(b.ppu.vram[0x200], 0x21);
@@ -1310,7 +1310,7 @@ mod tests {
         b.raw_write(0xFF53, 0x08);
         b.raw_write(0xFF54, 0x00);
         b.raw_write(0xFF55, 0x82); // HBlank DMA, 3 blocks
-        b.run_hdma();
+        b.run_hdma(false);
         assert_eq!(b.ppu.vram[0x800], 0x80);
         assert_eq!(b.ppu.vram[0x80F], 0x8F);
         assert_eq!(b.ppu.vram[0x810], 0x00, "only one block with the LCD off");

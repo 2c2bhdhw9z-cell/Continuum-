@@ -615,6 +615,19 @@ impl Ppu {
         if self.ly < 144 && self.dot == 4 && self.stat_enable & 0x28 == 0x08 { !0x20 } else { 0xFF }
     }
 
+    /// HBlank as an HBlank copy into video memory sees it, for a CPU going to sleep (`sleep`) or
+    /// waking.
+    pub fn copy_time(&self, sleep: bool) -> bool {
+        if !self.on() {
+            return true;
+        }
+        if self.dot < 5 {
+            return (1..144).contains(&self.ly) && !self.first_line;
+        }
+        let from = if sleep { 5 } else { 3 };
+        self.ly < 144 && self.clock.end != 0 && self.dot >= self.clock.end + from
+    }
+
     pub fn write_lcdc(&mut self, v: u8) -> bool {
         let was = self.on();
         self.scan();
@@ -882,12 +895,15 @@ impl Ppu {
                         self.mode = 0;
                         c.irq_mode = 0;
                         (c.oam_r, c.oam_w, c.vram_r, c.vram_w) = (false, false, false, false);
-                        c.next = c.end + 3;
+                        c.next = c.end + 2;
                         irq.stat |= self.restat();
+                    }
+                    2 => {
+                        c.hdma_go = true;
+                        c.next = c.end + 3;
                     }
                     3 => {
                         c.pal = colour && !double;
-                        c.hdma_go = true;
                         c.next = c.end + 5;
                     }
                     _ => {

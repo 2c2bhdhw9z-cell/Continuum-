@@ -44,6 +44,10 @@ pub struct Cpu {
     /// carried after it; gb.rs).
     #[serde(skip)]
     pub(crate) pause: Pause,
+    /// The opcode read before the CPU went to sleep, because an HBlank copy was already due. Not
+    /// saved: a loaded state reads it again.
+    #[serde(skip)]
+    held_op: Option<u8>,
     /// Set when `LD B,B` runs (Mooneye's "test finished" breakpoint).
     #[serde(skip)]
     pub ld_b_b: bool,
@@ -104,6 +108,7 @@ impl Default for Cpu {
             stopped: false,
             speed_halt: 0,
             pause: Pause::default(),
+            held_op: None,
             ld_b_b: false,
         }
     }
@@ -293,14 +298,25 @@ impl Cpu {
     /// The CPU stops running instructions until an interrupt is asked for.
     fn sleep(&mut self, bus: &mut Bus) {
         self.halted = true;
-        self.pause.outside_hblank = bus.ppu.mode() != 0;
+        self.pause.outside_hblank = !bus.ppu.copy_time(true);
+        self.held_op = bus.copy_due().then(|| bus.read_now(self.pc));
         bus.set_idle(true);
     }
 
-    fn wake(&mut self, bus: &mut Bus) {
+    fn wake(&mut self, bus: &mut Bus, switched: bool) {
         self.halted = false;
         self.speed_halt = 0;
-        bus.wake(self.pause.outside_hblank);
+        bus.wake(self.pause.outside_hblank, !switched);
+        // An HBlank copy that is due goes before the interrupt, once the opcode has been read.
+        if bus.copy_due() && (self.ime || self.held_op.is_some()) {
+            if self.held_op.is_none() {
+                bus.read_now(self.pc);
+            }
+            bus.run_hdma(!self.ime);
+        }
+        if self.ime {
+            self.held_op = None;
+        }
     }
 
     /// One instruction (or one M-cycle of HALT, or an interrupt dispatch).
@@ -355,7 +371,7 @@ impl Cpu {
         self.ime |= self.ei_now;
         if waiting != 0 {
             if self.halted {
-                self.wake(bus);
+                self.wake(bus, false);
                 if !ime {
                     return;
                 }
@@ -370,8 +386,7 @@ impl Cpu {
             if self.speed_halt > 0 {
                 self.speed_halt -= 1;
                 if self.speed_halt == 0 {
-                    self.halted = false;
-                    bus.set_idle(false);
+                    self.wake(bus, true);
                 }
             }
             return;
@@ -379,13 +394,17 @@ impl Cpu {
         bus.trace_pc = self.pc;
         bus.trace_bank = bus.cart.rom_bank;
         let op = self.read_opcode(bus);
-        bus.run_hdma();
+        bus.run_hdma(false);
         self.execute(bus, op);
         self.ei_now = false;
     }
 
     /// The opcode at PC, whose M-cycle has already run.
     fn read_opcode(&mut self, bus: &mut Bus) -> u8 {
+        if let Some(op) = self.held_op.take() {
+            // PC has not moved past it, so it runs again.
+            return op;
+        }
         let op = bus.read_now(self.pc);
         if self.halt_bug {
             self.halt_bug = false;
@@ -421,6 +440,7 @@ impl Cpu {
     fn stop(&mut self, bus: &mut Bus) {
         bus.tick();
         let waiting = bus.waiting() != 0;
+        let copy_due = bus.copy_due();
         // DIV stands still while the CPU is stopped, and an M-cycle more with interrupts off.
         let second = bus.cgb && bus.speed_prepare && !waiting;
         bus.stop(u8::from(second) + u8::from(!self.ime));
@@ -431,11 +451,22 @@ impl Cpu {
                 self.pc = self.pc.wrapping_add(1);
                 bus.tick();
             }
+            let to_double = !bus.double_speed;
             bus.switch_speed(waiting);
             if !waiting {
                 self.pause.fresh = true;
                 self.speed_halt = SPEED_SWITCH;
                 self.sleep(bus);
+                if !copy_due {
+                    self.held_op = None;
+                    bus.forget_copy();
+                } else {
+                    // What runs after the switch is STOP's own second byte.
+                    self.held_op = Some(bus.read_now(self.pc.wrapping_sub(1)));
+                    if to_double {
+                        self.speed_halt -= bus.copy_while_stopped();
+                    }
+                }
             }
             return;
         }

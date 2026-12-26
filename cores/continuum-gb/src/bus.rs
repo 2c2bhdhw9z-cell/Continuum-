@@ -821,12 +821,12 @@ impl Bus {
 
     /// The CPU wakes. An HBlank copy that came due while it slept starts now, if the CPU went to
     /// sleep outside HBlank and wakes in one, and OAM DMA takes the step it was held on.
-    pub fn wake(&mut self, slept_outside_hblank: bool) {
+    pub fn wake(&mut self, slept_outside_hblank: bool, step_dma: bool) {
         self.set_idle(false);
-        if self.hdma_active && self.ppu.mode() == 0 && slept_outside_hblank {
+        if self.hdma_active && self.ppu.copy_time(false) && slept_outside_hblank {
             self.clocking.hdma_on = true;
         }
-        if self.dma_active {
+        if self.dma_active && step_dma {
             self.dma_step();
         }
     }
@@ -918,13 +918,18 @@ impl Bus {
     /// Runs the copy into VRAM the last opcode read found waiting: two ticks a byte (four in
     /// double speed), two before the first, and at normal speed two after the last. An HBlank
     /// copy stops after sixteen bytes and waits for the next HBlank.
-    pub fn run_hdma(&mut self) {
+    ///
+    /// `prompt`: the CPU had read its next opcode before it slept, so the copy starts and ends
+    /// sooner.
+    pub fn run_hdma(&mut self, prompt: bool) {
         if !self.clocking.hdma_on {
             return;
         }
         self.ppu.clock.hdma = true;
         self.ppu.clock.hdma_addr = None;
-        self.hdma_wait();
+        if !prompt {
+            self.hdma_wait();
+        }
         while self.clocking.hdma_on {
             let src = self.hdma_src;
             // Video memory and what is above work RAM do not answer.
@@ -958,9 +963,30 @@ impl Bus {
             }
         }
         self.ppu.clock.hdma = false;
-        if !self.double_speed {
+        if !self.double_speed && !prompt {
             self.half();
         }
+    }
+
+    /// A copy that came due too late for the speed switch it met never starts.
+    pub fn forget_copy(&mut self) {
+        self.clocking.hdma_on = false;
+    }
+
+    /// A copy into video memory waits for the next opcode to be read.
+    pub fn copy_due(&self) -> bool {
+        self.clocking.hdma_on
+    }
+
+    /// A speed switch to double speed lets a waiting block through while the CPU is stopped, and
+    /// that ends the HBlank copy with its length as it was. Returns the M-cycles it took.
+    pub fn copy_while_stopped(&mut self) -> u16 {
+        let blocks = self.hdma_blocks;
+        self.run_hdma(false);
+        self.hdma_active = false;
+        self.clocking.hdma_on = false;
+        self.hdma_blocks = blocks;
+        17
     }
 
     fn hdma_wait(&mut self) {
