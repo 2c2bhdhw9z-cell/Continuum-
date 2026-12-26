@@ -366,8 +366,8 @@ pub struct Bus {
     #[serde(skip)]
     pub frame_ready: bool,
     /// An interrupt is requested and IME is on, so the processor is on its way to the handler
-    /// (the seven cycles of `IRQ_DELAY`), and the cycle it gets there. Not saved: it lasts
-    /// seven cycles, so a state saved in the middle of it starts afresh.
+    /// (the three cycles of `IRQ_DELAY`), and the cycle it gets there. Not saved: it lasts
+    /// three cycles, so a state saved in the middle of it starts afresh.
     #[serde(skip)]
     irq_pending: bool,
     #[serde(skip)]
@@ -673,10 +673,10 @@ impl Bus {
     }
 
     /// The console does not enter an interrupt on the instruction the flag is raised: it takes
-    /// seven cycles to work through the ARM7's own pipeline, and only then does the processor
+    /// three cycles to work through the ARM7's own pipeline, and only then does the processor
     /// jump to the handler. Every one of the Advance's timing test programs measures that
     /// delay to the cycle, and games rely on it (a wait-for-vblank loop is written in it).
-    /// Writing IE, IF or IME starts the same seven cycles from the write.
+    /// Writing IE, IF or IME starts the same three cycles from where the write lands.
     const IRQ_DELAY: u64 = 3;
 
     /// The few pieces of state that live only a handful of cycles — a transfer in progress on
