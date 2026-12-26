@@ -929,6 +929,11 @@ impl Ppu {
                     self.wy_check();
                 }
                 2 => {
+                    // LY is part old and part new on this dot. Only a Color whose picture a
+                    // speed switch has put out of step with the CPU can read it.
+                    if colour && self.ly != 0 {
+                        c.ly = self.ly & (self.ly - 1);
+                    }
                     c.oam_w = colour;
                     c.next = 3;
                 }
@@ -1014,9 +1019,14 @@ impl Ppu {
                     irq.stat |= self.restat();
                 }
                 2 => {
+                    c.ly = if colour { self.ly & (self.ly - 1) } else { self.ly };
+                    c.next = if colour { 3 } else { 4 };
+                    irq.stat |= self.ly == 144 && !self.stat_line && self.stat_enable & 0x20 != 0;
+                }
+                3 => {
                     c.ly = self.ly;
                     c.next = 4;
-                    irq.stat |= self.ly == 144 && !self.stat_line && self.stat_enable & 0x20 != 0;
+                    return;
                 }
                 4 => {
                     c.cmp = i16::from(self.ly);
@@ -1047,6 +1057,11 @@ impl Ppu {
                 c.next = 2;
             }
             2 => {
+                c.ly = if colour { 153 & 152 } else { 153 };
+                c.next = if colour { 3 } else { 6 };
+                return;
+            }
+            3 => {
                 c.ly = 153;
                 c.next = if newer { 4 } else { 6 };
                 return;

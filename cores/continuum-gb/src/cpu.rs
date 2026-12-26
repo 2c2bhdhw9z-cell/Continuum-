@@ -307,15 +307,20 @@ impl Cpu {
         self.halted = false;
         self.speed_halt = 0;
         bus.wake(self.pause.outside_hblank, !switched);
-        // An HBlank copy that is due goes before the interrupt, once the opcode has been read.
-        if bus.copy_due() && (self.ime || self.held_op.is_some()) {
-            if self.held_op.is_none() {
-                bus.read_now(self.pc);
-            }
-            bus.run_hdma(!self.ime);
+        if !self.ime && self.held_op.is_some() {
+            bus.run_hdma(true);
         }
         if self.ime {
             self.held_op = None;
+        }
+    }
+
+    /// An HBlank copy that is due goes before the interrupt, once the opcode the interrupt
+    /// throws away has been read.
+    fn copy_before_interrupt(&mut self, bus: &mut Bus) {
+        if bus.copy_due() {
+            bus.read_now(self.pc);
+            bus.run_hdma(false);
         }
     }
 
@@ -378,6 +383,7 @@ impl Cpu {
             }
             if ime {
                 self.pause.ran = false;
+                self.copy_before_interrupt(bus);
                 self.interrupt(bus);
                 return;
             }
