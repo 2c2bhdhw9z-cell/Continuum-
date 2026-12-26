@@ -15,7 +15,8 @@
 //!   mGBA's `SYSTEM_RAM` is only one of its two work RAMs, but its map has both.
 //! - **Without one**: the console's regions are served from `SYSTEM_RAM` and `SAVE_RAM` in order,
 //!   which is the right answer wherever the console's achievement RAM is exactly those two
-//!   buffers back to back (NES, Game Boy, Master System, Mega Drive, SNES, PlayStation).
+//!   buffers back to back (NES, Master System, Mega Drive, SNES, PlayStation). It is not for a
+//!   Game Boy or an Advance, whose cores have to publish a map.
 //! - **No console table at all**: system RAM, then save RAM.
 
 /// rcheevos' `RC_MEMORY_TYPE_*`, rc_consoles.h line 110 onwards. An enum in C starting at zero.

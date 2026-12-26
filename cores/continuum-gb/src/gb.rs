@@ -504,7 +504,7 @@ impl GameBoy {
         if let (Some(colours), true, false, false) = (self.compat, unwritten, next.bus.cgb, next.bus.boot_on) {
             next.load_compat_palettes(&colours);
         }
-        *self = next;
+        crate::memory_map::replace_game_boy(self, next);
         // The CPU's transient state rides in the footer's CBOY block, not in the
         // native layout: a state saved while stopped, or mid speed-switch, comes
         // back in that state, as do the Color's scratch bytes. A state without a

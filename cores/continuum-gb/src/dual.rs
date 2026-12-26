@@ -98,8 +98,8 @@ pub fn load_state(first: &mut GameBoy, second: &mut GameBoy, data: &[u8]) -> Res
     let (mut na, mut nb) = (first.clone(), second.clone());
     na.load_state(a)?;
     nb.load_state(b)?;
-    *first = na;
-    *second = nb;
+    crate::memory_map::replace_game_boy(first, na);
+    crate::memory_map::replace_game_boy(second, nb);
     // Both start counting time from the same point again.
     first.bus.dots = 0;
     second.bus.dots = 0;

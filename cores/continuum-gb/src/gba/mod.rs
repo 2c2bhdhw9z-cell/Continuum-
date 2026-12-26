@@ -258,7 +258,7 @@ impl Gba {
         // A state from a session with the real BIOS, loaded without one: built-in calls take over.
         next.bus.real_bios = next.bus.real_bios && self.bus.real_bios;
         next.bus.forget_cached_times();
-        *self = next;
+        crate::memory_map::replace_advance(self, next);
         // The span, snapshot and enable-delay state is not in the state: the enables
         // restart from the live DISPCNT, and the next line renders whole from live OAM.
         self.bus.sync_bg_bits();

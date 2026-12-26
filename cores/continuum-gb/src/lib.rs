@@ -22,6 +22,7 @@ pub mod dual;
 pub mod gb;
 pub mod gba;
 pub mod libretro;
+pub mod memory_map;
 pub mod link;
 pub mod options;
 pub mod ppu;

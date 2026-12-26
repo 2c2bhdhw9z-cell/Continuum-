@@ -1454,6 +1454,15 @@ pub unsafe extern "C" fn retro_load_game(game: *const RetroGameInfo) -> bool {
     core.write_rtc_block();
     core.rtc_block[16..24].fill(0); // "nothing saved yet" until the frontend writes its copy
     install_cheats(&mut core);
+    // The buffers named here belong to the machine and stay put until the game is closed.
+    if let Some(env) = env {
+        let table = match core.gba.as_mut() {
+            Some(g) => crate::memory_map::advance(g),
+            None => crate::memory_map::game_boy(&mut core.gb),
+        };
+        let mut map = crate::memory_map::Map { descriptors: table.as_ptr(), num_descriptors: table.len() as u32 };
+        env(crate::memory_map::ENV_SET_MEMORY_MAPS, &mut map as *mut crate::memory_map::Map as *mut c_void);
+    }
     if let Ok(mut slot) = CORE.lock() {
         *slot = Some(core);
         return true;
@@ -1527,16 +1536,16 @@ impl Core {
         {
             let dir = core.system_dir.clone();
             if let Some(g) = core.gba.as_mut() {
-                let rom = std::mem::take(&mut g.bus.rom);
+                let rom = g.bus.rom.clone();
                 let save = g.bus.save.clone();
                 let gpio_hw = g.bus.gpio.hw;
                 if let Some((_, Some(mut fresh))) = build_machine(rom, &core.settings, dir.as_deref()) {
                     fresh.bus.save = save;
                     fresh.bus.gpio = gba::gpio::Gpio::new(gpio_hw);
-                    *g = fresh;
+                    crate::memory_map::replace_advance(g, *fresh);
                 }
             } else {
-                let rom = std::mem::take(&mut core.gb.bus.cart.rom);
+                let rom = core.gb.bus.cart.rom.clone();
                 let ram = std::mem::take(&mut core.gb.bus.cart.ram);
                 let rtc = core.gb.bus.cart.rtc.clone();
                 // HuC3's clock and clock memory too: Restart is not a new cartridge.
@@ -1547,7 +1556,7 @@ impl Core {
                     }
                     gb.bus.cart.rtc = rtc;
                     gb.bus.cart.huc3 = huc3;
-                    core.gb = gb;
+                    crate::memory_map::replace_game_boy(&mut core.gb, gb);
                 }
                 // The second Game Boy starts again with the first, its save and clock kept too.
                 if let Some(two) = core.second.as_mut() {
