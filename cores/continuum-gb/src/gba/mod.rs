@@ -95,6 +95,7 @@ impl Gba {
             if let Some(back) = self.bus.halt_return.take() {
                 self.cpu.pc = back;
                 self.cpu.pipe.at = None;
+                self.bus.idle(bios::WAIT_END);
             }
         }
         if self.bus.halted {
@@ -106,6 +107,7 @@ impl Gba {
                     // carries on where it left off.
                     if let Some(back) = self.bus.halt_return.take() {
                         self.cpu.pc = back;
+                        self.bus.idle(bios::WAIT_END);
                     }
                 }
                 self.cpu.pipe.at = None;
@@ -429,6 +431,45 @@ mod legacy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A machine running `B .` with the given transfers switched on: (channel, words, control).
+    fn copying(channels: &[(u32, u16, u16)]) -> Gba {
+        let mut rom = vec![0u8; 0x1000];
+        rom[0..4].copy_from_slice(&0xEAFF_FFFEu32.to_le_bytes());
+        let mut gba = Gba::new(rom);
+        for &(ch, words, control) in channels {
+            let at = 0x0400_00B0 + ch * 12;
+            gba.bus.write32(at, 0x0200_0000);
+            gba.bus.write32(at + 4, 0x0201_0000);
+            gba.bus.write16(at + 8, words);
+            gba.bus.write16(at + 10, control);
+        }
+        gba
+    }
+
+    /// A repeating VBlank transfer longer than a frame used to queue itself again from inside
+    /// itself, and the machine never came back from the one step.
+    #[test]
+    fn a_transfer_longer_than_a_frame_ends() {
+        let mut gba = copying(&[(3, 0, 0x9600)]);
+        for _ in 0..4 {
+            gba.run_frame();
+        }
+        // The next VBlank starts it again, but only once it is over.
+        let spent = gba.bus.cycles;
+        gba.run_frame();
+        assert!(gba.bus.cycles > spent);
+    }
+
+    /// Two that are always due during each other hold the bus for good; frames still end.
+    #[test]
+    fn transfers_that_never_let_go_still_let_frames_end() {
+        let mut gba = copying(&[(0, 0x400, 0xA600), (1, 0x400, 0xA600)]);
+        for _ in 0..10 {
+            gba.run_frame();
+        }
+        assert!(gba.bus.cycles / 10 < FRAME_CYCLES * 10, "{} frames", gba.bus.cycles / FRAME_CYCLES);
+    }
 
     /// A CGBASTA2 state — the layout before P2 added the resampler state to the sound
     /// chip — loads and the game runs on from it. There is no pre-P2 state file in the

@@ -88,6 +88,40 @@ impl Bus {
         }
     }
 
+    pub(super) fn in_multi(&self) -> bool {
+        self.sio_mode() == Some(MODE_MULTI)
+    }
+
+    /// The port's registers as a game reads them. A register the mode does not use reads zero,
+    /// and so does a bit nothing is behind. Measured on a console with nothing plugged in: the
+    /// mGBA suite's "SIO register R/W tests", where the port's lines are pulled high.
+    pub(super) fn sio_read(&self, a: usize) -> u16 {
+        let gpio = self.io16(0x134) & 0x8000 != 0;
+        let uart = !gpio && (self.io16(0x128) >> 12) & 3 == 3;
+        match a {
+            0x120 | 0x122 if !matches!(self.sio_mode(), Some(MODE_NORMAL32 | MODE_MULTI)) => 0,
+            0x124 | 0x126 if !self.in_multi() => 0,
+            0x128 => self.siocnt_read() & if uart { 0x7FAF } else { 0x7F8F },
+            0x12A if uart => 0,
+            0x134 => {
+                let v = self.io16(a) & 0xC1FF;
+                // Outside general-purpose mode the low four are the port's own lines
+                // (SC, SD, SI, SO from the bottom).
+                let lines = match self.sio_mode() {
+                    Some(MODE_MULTI) if self.sio.connected && self.sio.parent => 0xB,
+                    Some(MODE_MULTI) => 0xF,
+                    Some(_) => 0x5 | (self.io16(0x128) & 8),
+                    None if uart => 0xF,
+                    None if v & 0x4000 != 0 => 0xC,
+                    None => v & 0xF,
+                };
+                (v & !0xF) | lines
+            }
+            0x140 | 0x158 | 0x120..=0x12B => self.io16(a),
+            _ => 0,
+        }
+    }
+
     /// SIOCNT as a game reads it. In multi-player mode the console reports what is on the cable:
     /// SI low on the parent and high on the child, and SD high when both consoles are there.
     pub(super) fn siocnt_read(&self) -> u16 {
@@ -97,18 +131,13 @@ impl Bus {
             let si = self.rfu.si(v & 0x08 != 0, v & 0x01 != 0);
             return (v & !0x04) | if si { 0x04 } else { 0 };
         }
-        if self.sio_mode() != Some(MODE_MULTI) {
-            return v;
+        if !self.in_multi() {
+            // SI is pulled high with nothing plugged in.
+            return if self.sio.connected || self.gbp { v } else { v | 0x0004 };
         }
-        let mut v = v & !0x004C;
-
-        if self.sio.connected {
-            v |= 0x0008;
-            if !self.sio.parent {
-                v |= 0x0004;
-            }
-        }
-        v
+        // SD, and SI except on the parent. With no cable both are pulled high.
+        let parent = self.sio.connected && self.sio.parent;
+        (v & !0x004C) | if parent { 0x0008 } else { 0x000C }
     }
 
     /// A write to SIOCNT that sets the start bit.
@@ -579,7 +608,7 @@ mod tests {
         a.io_write16(0x134, 0);
         a.io_write16(0x12A, 0x1234);
         a.io_write16(0x128, 0x2083);
-        assert_eq!(a.siocnt_read() & 0x0C, 0, "no partner: SD low");
+        assert_eq!(a.siocnt_read() & 0x0C, 0x0C, "no partner: both lines pulled high");
         lines(&mut a, 255);
         assert_eq!(a.io16(0x128) & 0x80, 0);
         assert_eq!((a.io16(0x120), a.io16(0x122)), (0x1234, 0xFFFF));

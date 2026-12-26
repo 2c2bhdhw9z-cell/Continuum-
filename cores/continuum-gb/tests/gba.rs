@@ -541,7 +541,8 @@ const ALYOSHA_PASS: &[&str] = &[
     "thumb/blx.gba", "thumb/cpy.gba", "thumb/thumb.gba", "timer/timer.gba",
     "timer/timer_disable.gba", "timing/dma_long.gba", "timing/prefetch_enable.gba",
     "timing/prefetch_enable_2.gba", "unsafe/fifo_dma_disable_jam.gba",
-    "unsafe/fifo_dma_disable_jam_2.gba", "unsafe/unsafe.gba"
+    "unsafe/fifo_dma_disable_jam_2.gba", "unsafe/unsafe.gba",
+    "Bus/DMA_CPU_Bus_Interaction.gba", "Bus/Unused_location_update_bus.gba",
 ];
 
 #[test]
@@ -872,11 +873,15 @@ fn hw_test_report() {
 /// dispcnt-latch, greenswap, sprite-hmosaic) or menu-driven timing sweeps that dump a
 /// table to SRAM (ram-access-timing, status-irq-dma), not pass/fail tests.
 const HW_TEST_PASSING: &[&str] = &[
+    "archive/irq/cancel-irq-ie/cancel-irq-ie.gba",
     "archive/irq/cancel-irq-if/cancel-irq-if.gba",
     "archive/irq/cancel-irq-ime/cancel-irq-ime.gba",
     "dma/force-nseq-access/force-nseq-access.gba",
+    "dma/latch/latch.gba",
     "dma/start-delay/start-delay.gba",
     "irq/irq-delay/irq-delay.gba",
+    "ppu/vram-mirror/vram-mirror.gba",
+    "timer/reload/reload.gba",
     "timer/start-stop/start-stop.gba",
 ];
 

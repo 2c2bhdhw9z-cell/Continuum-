@@ -143,6 +143,41 @@ const ARM_DISPATCH: [u8; 4096] = {
     build()
 };
 
+/// The registers as the one-instruction processor tests list them: r0-r15, then r8-r14 of FIQ,
+/// r13-r14 of supervisor, abort, IRQ and undefined, CPSR, and the SPSRs in that same order.
+#[cfg(feature = "bus_script")]
+impl Cpu {
+    pub fn from_list(v: &[u32], pipe: [u32; 2]) -> Cpu {
+        let mut c = Cpu::default();
+        // Loaded as the user's, then switched to the mode wanted.
+        c.cpsr = MODE_SYS;
+        c.r.copy_from_slice(&v[..16]);
+        c.fiq8.copy_from_slice(&v[16..21]);
+        c.r13 = [v[13], v[21], v[27], v[23], v[25], v[29]];
+        c.r14 = [v[14], v[22], v[28], v[24], v[26], v[30]];
+        c.spsr = [0, v[32], v[35], v[33], v[34], v[36]];
+        c.set_cpsr(v[31]);
+        c.pc = v[15].wrapping_sub(if c.thumb() { 4 } else { 8 });
+        c.pipe = CpuPipe { op: pipe, at: Some(c.pc) };
+        c
+    }
+
+    pub fn list(&self) -> Vec<u32> {
+        let mut c = self.clone();
+        let cpsr = c.cpsr;
+        c.set_mode(MODE_SYS);
+        let mut v = c.r.to_vec();
+        v[15] = c.pc.wrapping_add(if self.thumb() { 4 } else { 8 });
+        v.extend(c.fiq8);
+        for b in [1, 3, 4, 2, 5] {
+            v.extend([c.r13[b], c.r14[b]]);
+        }
+        v.push(cpsr);
+        v.extend([1, 3, 4, 2, 5].map(|b| c.spsr[b]));
+        v
+    }
+}
+
 impl Cpu {
     /// Power-on state, for running a real BIOS from address 0 (supervisor mode, IRQ/FIQ off).
     pub fn power_on() -> Cpu {
@@ -574,17 +609,67 @@ impl Cpu {
         bus.idle(m);
     }
 
+    /// What a multiply that sets the flags leaves in the carry: the last bit shifted out of the
+    /// multiplier's own working. The ARM7TDMI's multiplier takes eight bits of `rs` a cycle as
+    /// four Booth digits, adds them up without carrying (a sum and the carries, side by side)
+    /// and stops early once the rest of `rs` changes nothing. The carry flag is then the top bit
+    /// of the carries: of the high word of a long multiply that ran all four cycles, of the low
+    /// word otherwise. (Worked out by zaydlang, <https://bmchtech.github.io/post/multiply/>.)
+    fn mul_carry(rm: u32, rs: u32, acc: u64, signed: bool, long: bool) -> bool {
+        const M33: u64 = 0x1_FFFF_FFFF;
+        let extend = |v: u32| if signed { i64::from(v as i32) } else { i64::from(v) };
+        let x = extend(rm) as u64 & 0x3_FFFF_FFFF;
+        let mut m = extend(rs);
+        // The bit below the first digit goes in before the first cycle.
+        let start = if m & 1 != 0 { !x & 0x3_FFFF_FFFF } else { 0 };
+        let mut kept = u128::from(start & 1);
+        let (mut sum, mut carry) = (acc >> 1 & M33, start >> 1);
+        let mut more = acc >> 34;
+        let mut at = 1;
+        for cycle in 1..=4 {
+            for _ in 0..4 {
+                let (digit, minus) = match m & 7 {
+                    0 | 7 => (0, 0),
+                    1 | 2 => (x, 0),
+                    3 => (x << 1, 0),
+                    4 => (!(x << 1), 1),
+                    _ => (!x, 1),
+                };
+                m >>= 2;
+                let d = digit & M33;
+                let s = sum ^ d ^ carry;
+                let c = ((sum & d) | (d & carry) | (carry & sum)) << 1 | minus;
+                kept |= u128::from(c & 3) << at;
+                at += 2;
+                // Signs are not extended but made up for: two constants folded together.
+                let fix = (more & 1) + (!carry >> 32 & 1) + (!digit >> 33 & 1);
+                sum = ((s >> 2) + (fix << 31)) & M33;
+                carry = ((c >> 2) | (!more >> 1 & 1) << 32) & M33;
+                more >>= 2;
+            }
+            if cycle == 4 || m == 0 || signed && m == -1 {
+                kept |= u128::from(carry) << at;
+                return kept >> (if long && cycle == 4 { 63 } else { 31 }) & 1 != 0;
+            }
+        }
+        unreachable!()
+    }
+
     fn arm_mul(&mut self, bus: &mut Bus, op: u32) {
         let rd = ((op >> 16) & 15) as usize;
         let rs = self.r[((op >> 8) & 15) as usize];
-        let mut v = self.r[(op & 15) as usize].wrapping_mul(rs);
+        let rm = self.r[(op & 15) as usize];
+        let mut v = rm.wrapping_mul(rs);
         Self::mul_cycles(bus, rs, true);
+        let mut acc = 0;
         if op & (1 << 21) != 0 {
-            v = v.wrapping_add(self.r[((op >> 12) & 15) as usize]);
+            acc = self.r[((op >> 12) & 15) as usize];
+            v = v.wrapping_add(acc);
             bus.idle(1);
         }
         if op & (1 << 20) != 0 {
             self.set_nz(v);
+            self.set_flag(C, Self::mul_carry(rm, rs, u64::from(acc), true, false));
         }
         self.set_reg(rd, v);
     }
@@ -602,11 +687,14 @@ impl Cpu {
         };
         Self::mul_cycles(bus, rs, signed);
         bus.idle(1);
+        let mut acc = 0;
         if op & (1 << 21) != 0 {
-            v = v.wrapping_add(u64::from(self.r[hi]) << 32 | u64::from(self.r[lo]));
+            acc = u64::from(self.r[hi]) << 32 | u64::from(self.r[lo]);
+            v = v.wrapping_add(acc);
             bus.idle(1);
         }
         if op & (1 << 20) != 0 {
+            self.set_flag(C, Self::mul_carry(rm, rs, acc, signed, true));
             self.set_flag(N, v >> 63 != 0);
             self.set_flag(Z, v == 0);
         }
@@ -627,8 +715,8 @@ impl Cpu {
             bus.write8(rn, rm as u8);
             self.set_reg(rd, v);
         } else {
-            let v = ror(bus.read32(rn & !3), (rn & 3) * 8);
-            bus.write32(rn & !3, rm);
+            let v = ror(bus.read32(rn), (rn & 3) * 8);
+            bus.write32(rn, rm);
             self.set_reg(rd, v);
         }
         bus.dma_locked = false;
@@ -653,7 +741,7 @@ impl Cpu {
         let kind = (op >> 5) & 3;
         if l {
             let v = match kind {
-                1 => ror(bus.read16(addr & !1), (addr & 1) * 8),
+                1 => ror(bus.read16(addr), (addr & 1) * 8),
                 2 => bus.read8(addr) as i8 as i32 as u32,
                 _ => {
                     if addr & 1 != 0 {
@@ -697,7 +785,7 @@ impl Cpu {
         let moved = if u { base.wrapping_add(off) } else { base.wrapping_sub(off) };
         let addr = if p { moved } else { base };
         if l {
-            let v = if b { bus.read8(addr) } else { ror(bus.read32(addr & !3), (addr & 3) * 8) };
+            let v = if b { bus.read8(addr) } else { ror(bus.read32(addr), (addr & 3) * 8) };
             bus.idle(1);
             if !p || w {
                 self.set_reg(rn_i, moved);
@@ -749,7 +837,7 @@ impl Cpu {
                 if regs & (1 << r) == 0 {
                     continue;
                 }
-                let v = bus.read32_seq(addr & !3, k > 0);
+                let v = bus.read32_seq(addr, k > 0);
                 if user {
                     self.set_user_reg(r, v);
                 } else {
@@ -774,10 +862,10 @@ impl Cpu {
                 if r == 15 {
                     v = v.wrapping_add(4);
                 }
-                if r == rn_i && k != 0 {
+                if r == rn_i && k != 0 && w {
                     v = new_base;
                 }
-                bus.write32_seq(addr & !3, v, k > 0);
+                bus.write32_seq(addr, v, k > 0);
                 addr = addr.wrapping_add(4);
                 k += 1;
             }
@@ -843,7 +931,7 @@ impl Cpu {
                         0 => bus.write32(a, self.r[rd]),
                         1 => bus.write8(a, self.r[rd] as u8),
                         2 => {
-                            self.r[rd] = ror(bus.read32(a & !3), (a & 3) * 8);
+                            self.r[rd] = ror(bus.read32(a), (a & 3) * 8);
                             bus.idle(1);
                         }
                         _ => {
@@ -859,7 +947,7 @@ impl Cpu {
                             bus.idle(1);
                         }
                         2 => {
-                            self.r[rd] = ror(bus.read16(a & !1), (a & 1) * 8);
+                            self.r[rd] = ror(bus.read16(a), (a & 1) * 8);
                             bus.idle(1);
                         }
                         _ => {
@@ -867,7 +955,7 @@ impl Cpu {
                             // halfword it is inside and rotates the top byte down, which is what
                             // makes an odd LDRSH give (halfword >> 8) sign-extended.
                             self.r[rd] = if a & 1 != 0 {
-                                ror(bus.read16(a & !1), 8) as i8 as i32 as u32
+                                ror(bus.read16(a), 8) as i8 as i32 as u32
                             } else {
                                 bus.read16(a) as i16 as i32 as u32
                             };
@@ -893,7 +981,7 @@ impl Cpu {
                 } else {
                     let a = rb.wrapping_add(off * 4);
                     if load {
-                        self.r[rd] = ror(bus.read32(a & !3), (a & 3) * 8);
+                        self.r[rd] = ror(bus.read32(a), (a & 3) * 8);
                         bus.idle(1);
                     } else {
                         bus.write32(a, self.r[rd]);
@@ -904,7 +992,7 @@ impl Cpu {
                 let a = self.r[((op >> 3) & 7) as usize].wrapping_add(((op >> 6) & 31) * 2);
                 let rd = (op & 7) as usize;
                 if op & (1 << 11) != 0 {
-                    self.r[rd] = ror(bus.read16(a & !1), (a & 1) * 8);
+                    self.r[rd] = ror(bus.read16(a), (a & 1) * 8);
                     bus.idle(1);
                 } else {
                     bus.write16(a, self.r[rd] as u16);
@@ -914,7 +1002,7 @@ impl Cpu {
                 let a = self.r[13].wrapping_add((op & 0xFF) * 4);
                 let rd = ((op >> 8) & 7) as usize;
                 if op & (1 << 11) != 0 {
-                    self.r[rd] = ror(bus.read32(a & !3), (a & 3) * 8);
+                    self.r[rd] = ror(bus.read32(a), (a & 3) * 8);
                     bus.idle(1);
                 } else {
                     bus.write32(a, self.r[rd]);
@@ -1009,6 +1097,7 @@ impl Cpu {
             12 => Some(logic(self, d | rs)),
             13 => {
                 Self::mul_cycles(bus, d, true);
+                self.set_flag(C, Self::mul_carry(rs, d, 0, true, false));
                 Some(logic(self, d.wrapping_mul(rs)))
             }
             14 => Some(logic(self, d & !rs)),
@@ -1048,7 +1137,7 @@ impl Cpu {
             if list == 0 && !extra {
                 // An empty list is not "do nothing": the machine transfers r15 and moves the
                 // stack pointer by 0x40, exactly as a block transfer with no registers does.
-                let v = bus.read32_seq(a & !3, seq);
+                let v = bus.read32_seq(a, seq);
                 self.set_reg(15, v);
                 bus.idle(1);
                 self.r[13] = a.wrapping_add(0x40);
@@ -1056,13 +1145,13 @@ impl Cpu {
             }
             for i in 0..8 {
                 if list & (1 << i) != 0 {
-                    self.r[i] = bus.read32_seq(a & !3, seq);
+                    self.r[i] = bus.read32_seq(a, seq);
                     seq = true;
                     a = a.wrapping_add(4);
                 }
             }
             if extra {
-                let v = bus.read32_seq(a & !3, seq);
+                let v = bus.read32_seq(a, seq);
                 a = a.wrapping_add(4);
                 self.set_reg(15, v);
             }
@@ -1094,7 +1183,7 @@ impl Cpu {
         if list == 0 {
             // Empty list: r15 is transferred and the base moves by 0x40.
             if load {
-                let v = bus.read32(a & !3);
+                let v = bus.read32(a);
                 self.set_reg(15, v);
             } else {
                 bus.write32(a, self.r[15].wrapping_add(2));
@@ -1107,7 +1196,7 @@ impl Cpu {
             let mut seq = false;
             for i in 0..8 {
                 if list & (1 << i) != 0 {
-                    self.r[i] = bus.read32_seq(a & !3, seq);
+                    self.r[i] = bus.read32_seq(a, seq);
                     seq = true;
                     a = a.wrapping_add(4);
                 }

@@ -17,6 +17,7 @@ use crate::apu::Apu;
 pub const CPU_HZ: u64 = 16_777_216;
 pub(super) const LINE: u32 = 1232;
 const HBLANK_AT: u32 = 1006;
+const FRAME: u64 = LINE as u64 * 228;
 
 pub const IRQ_VBLANK: u16 = 1;
 pub const IRQ_HBLANK: u16 = 2;
@@ -212,6 +213,13 @@ fn yes() -> bool {
     true
 }
 
+/// `Bus::dma_running` with no transfer under way.
+const NO_CHANNEL: u8 = 4;
+
+fn no_channel() -> u8 {
+    NO_CHANNEL
+}
+
 fn mini_bios() -> Vec<u8> {
     let mut b = vec![0u8; 0x4000];
     let mut put = |a: usize, op: u32| b[a..a + 4].copy_from_slice(&op.to_le_bytes());
@@ -238,8 +246,45 @@ fn mini_bios() -> Vec<u8> {
     b
 }
 
+/// A bus that answers from a list instead of a machine, for the one-instruction processor tests
+/// (`tests/sst.rs`), whose addresses are anywhere at all. Test only.
+#[cfg(feature = "bus_script")]
+#[derive(Clone, Default)]
+pub struct BusScript {
+    /// Where the instruction under test is, and what it is: other opcode reads get their own
+    /// address back.
+    pub base: u32,
+    pub opcode: u32,
+    /// The reads still to come, as (bytes, address, value), and any that came out different.
+    pub reads: std::collections::VecDeque<(u32, u32, u32)>,
+    pub wrong: Vec<(u32, u32)>,
+    pub wrote: Vec<(u32, u32, u32)>,
+}
+
+#[cfg(feature = "bus_script")]
+impl BusScript {
+    fn code(&self, addr: u32) -> u32 {
+        if addr == self.base { self.opcode } else { addr }
+    }
+
+    fn read(&mut self, addr: u32, size: u32) -> u32 {
+        match self.reads.pop_front() {
+            Some((n, a, v)) if n == size && a & !(n - 1) == addr & !(size - 1) => v,
+            // A signed halfword at an odd address is a byte to us: the same byte of it.
+            Some((2, a, v)) if size == 1 && a & !1 == addr & !1 => v >> ((addr & 1) * 8) & 0xFF,
+            _ => {
+                self.wrong.push((size, addr));
+                0
+            }
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Bus {
+    #[cfg(feature = "bus_script")]
+    #[serde(skip)]
+    pub script: Option<BusScript>,
     /// DirectSound A/B volume from the core options, percent. Output only, not saved.
     #[serde(skip, default = "full_fifo")]
     pub fifo_vol: [u8; 2],
@@ -363,10 +408,21 @@ pub struct Bus {
     fifo_due: [u64; 2],
     #[serde(skip)]
     in_dma: bool,
-    /// The value the last unit of a transfer carried: the data lines keep it, and channel 0,
-    /// whose bus stops short of the cartridge, reads it back instead. Not saved.
+    /// The value the last unit of each channel's transfers carried. The channel keeps it, and
+    /// carries it again when it reads from where nothing answers. Not saved.
     #[serde(skip)]
-    dma_bus: u32,
+    dma_bus: [u32; 4],
+    /// A transfer had the bus after the opcode just read, so its value is what is on the lines.
+    #[serde(skip)]
+    dma_was_last: bool,
+    #[serde(skip)]
+    dma_last: u32,
+    /// The channel whose transfer is under way ([`NO_CHANNEL`] for none).
+    #[serde(skip, default = "no_channel")]
+    dma_running: u8,
+    /// The cycle each channel's last transfer ended.
+    #[serde(skip)]
+    dma_end: [u64; 4],
     /// Channels that came due while a DMA was running and are waiting their turn in it.
     #[serde(skip)]
     dma_wait: u8,
@@ -424,6 +480,9 @@ pub struct Bus {
     /// `None` means a timer changed and it has to be worked out again.
     #[serde(skip)]
     next_timer: Option<u64>,
+    /// The cycle each timer's reload value was last written to land on, and the value it had.
+    #[serde(skip)]
+    reload_was: [(u64, u16); 4],
     /// Speed only, never saved: the earliest cycle a DMA switched on to start straight away is
     /// due (`None`: worked out again on the next access).
     #[serde(skip)]
@@ -515,7 +574,11 @@ impl Bus {
             line_abs: 0,
             fifo_due: [0; 2],
             in_dma: false,
-            dma_bus: 0,
+            dma_bus: [0; 4],
+            dma_was_last: false,
+            dma_last: 0,
+            dma_running: NO_CHANNEL,
+            dma_end: [0; 4],
             dma_wait: 0,
             dma_locked: false,
             dma_deferred: 0,
@@ -525,8 +588,11 @@ impl Bus {
             rom_patches: Vec::new(),
             next_timer: None,
             next_dma: None,
+            reload_was: [(0, 0); 4],
             fast_until: 0,
             lazy_sound: 0,
+            #[cfg(feature = "bus_script")]
+            script: None,
             rom_wait: [[0; 2]; 3],
         };
         bus.work_out_rom_wait();
@@ -671,10 +737,12 @@ impl Bus {
     /// A write that would switch a pending interrupt off does not cancel it when its
     /// delay runs out inside the three cycles the write takes to land: it is committed
     /// and the processor still enters the handler.
-    fn irq_commit_check(&mut self) {
+    /// `was_on`: the master switch before the write (off, nothing was on its way in).
+    fn irq_commit_check(&mut self, was_on: bool) {
         // Only an interrupt whose delay has only just run out: one taken long ago has
         // already been serviced, and its stale time must not commit it again.
-        if self.irq_pending && !self.irq_requested() && self.irq_at <= self.cycles + 2 && self.irq_at + 4 >= self.cycles {
+        let off = !self.irq_requested() || self.io[0x208] & 1 == 0;
+        if was_on && self.irq_pending && off && self.irq_at <= self.cycles + 2 && self.irq_at + 4 >= self.cycles {
             self.irq_committed = true;
         }
     }
@@ -956,6 +1024,10 @@ impl Bus {
     /// opcode before (false for the first read after a jump); it only does when the bus cycle
     /// before was an opcode read too.
     pub fn code(&mut self, addr: u32, thumb: bool, seq: bool) -> u32 {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.code(addr) & if thumb { 0xFFFF } else { !0 };
+        }
         self.dma_catch_up();
         let seq = seq && self.tm.after_code;
         self.exec_pc = addr;
@@ -969,7 +1041,18 @@ impl Bus {
         }
         self.tm.after_code = true;
         self.tm.bus_end = self.now();
+        self.dma_was_last = false;
         self.run_pending();
+        let v = self.opcode(addr, thumb);
+        if self.dma_was_last {
+            // A transfer came in right behind the opcode.
+            self.open_bus = self.dma_last;
+        }
+        v
+    }
+
+    /// The opcode at `addr`, which stays on the data lines after it is read.
+    fn opcode(&mut self, addr: u32, thumb: bool) -> u32 {
         if thumb {
             let v = self.fetch16(addr);
             // What an unmapped read returns afterwards: the last opcode read, arranged by where
@@ -1019,6 +1102,10 @@ impl Bus {
     }
 
     pub fn read8(&mut self, addr: u32) -> u32 {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.read(addr, 1);
+        }
         self.data(addr, false, false);
         self.run_pending();
         self.before_io_read(addr);
@@ -1026,6 +1113,10 @@ impl Bus {
     }
 
     pub fn read16(&mut self, addr: u32) -> u32 {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.read(addr, 2);
+        }
         self.data(addr, false, false);
         self.run_pending();
         self.before_io_read(addr);
@@ -1041,6 +1132,10 @@ impl Bus {
 
     /// A word read; `seq` for the second word on of a block transfer.
     pub fn read32_seq(&mut self, addr: u32, seq: bool) -> u32 {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.read(addr, 4);
+        }
         self.data(addr, true, seq);
         self.run_pending();
         self.before_io_read(addr);
@@ -1064,6 +1159,10 @@ impl Bus {
     }
 
     pub fn write8(&mut self, addr: u32, v: u8) {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.wrote.push((1, addr, u32::from(v)));
+        }
         self.writes += 1;
         self.data(addr, false, false);
         self.run_pending();
@@ -1072,6 +1171,10 @@ impl Bus {
     }
 
     pub fn write16(&mut self, addr: u32, v: u16) {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.wrote.push((2, addr, u32::from(v)));
+        }
         self.writes += 1;
         self.data(addr, false, false);
         self.run_pending();
@@ -1090,6 +1193,10 @@ impl Bus {
 
     /// A word write; `seq` for the second word on of a block transfer.
     pub fn write32_seq(&mut self, addr: u32, v: u32, seq: bool) {
+        #[cfg(feature = "bus_script")]
+        if let Some(s) = &mut self.script {
+            return s.wrote.push((4, addr, v));
+        }
         self.writes += 1;
         self.data(addr, true, seq);
         self.run_pending();
@@ -1117,6 +1224,10 @@ impl Bus {
     fn vram_index(addr: u32) -> usize {
         let a = (addr & 0x1FFFF) as usize;
         if a >= 0x18000 { a - 0x8000 } else { a }
+    }
+
+    fn vram_hole(&self, addr: u32) -> bool {
+        self.io[0] & 7 >= 3 && addr & 0x1_C000 == 0x1_8000
     }
 
     /// `peek16` with the work RAMs and the plain part of the cartridge read straight (the
@@ -1177,7 +1288,7 @@ impl Bus {
                         (self.bios_latch >> ((addr & 2) * 8)) & 0xFFFF
                     }
                 } else {
-                    self.open_bus & 0xFFFF
+                    self.open_bus >> ((addr & 2) * 8) & 0xFFFF
                 }
             }
             0x02 => r(&self.ewram, (addr & 0x3FFFF) as usize),
@@ -1193,10 +1304,12 @@ impl Bus {
                     0
                 } else {
                     // Above the mirrors the region is unmapped, and the shared lines answer.
-                    self.open_bus & 0xFFFF
+                    self.open_bus >> ((addr & 2) * 8) & 0xFFFF
                 }
             }
             0x05 => r(&self.pal, (addr & 0x3FF) as usize),
+            // With a bitmap on screen the mirror of the sprite tiles is not there.
+            0x06 if self.vram_hole(addr) => 0,
             0x06 => r(&self.vram, Self::vram_index(addr)),
             0x07 => r(&self.oam, (addr & 0x3FF) as usize),
             0x08..=0x0D => {
@@ -1222,7 +1335,7 @@ impl Bus {
                 }
             }
             0x0E | 0x0F => u32::from(self.save.read8(addr)) * 0x0101,
-            _ => self.open_bus & 0xFFFF,
+            _ => self.open_bus >> ((addr & 2) * 8) & 0xFFFF,
         }
     }
 
@@ -1259,6 +1372,7 @@ impl Bus {
                 self.pal[a] = v;
                 self.pal[a + 1] = v;
             }
+            0x06 if self.vram_hole(addr) => {}
             0x06 => {
                 self.flush_span();
                 let a = Self::vram_index(addr) & !1;
@@ -1302,6 +1416,7 @@ impl Bus {
                 self.flush_span();
                 w(&mut self.pal, (addr & 0x3FF) as usize)
             }
+            0x06 if self.vram_hole(addr) => {}
             0x06 => {
                 self.flush_span();
                 w(&mut self.vram, Self::vram_index(addr))
@@ -1369,7 +1484,7 @@ impl Bus {
             return self.io[a];
         }
         match a {
-            0x04..=0x07 | 0x100..=0x10F | 0x128 | 0x129 | 0x130 | 0x131 | 0x200..=0x203 => {
+            0x04..=0x07 | 0x100..=0x10F | 0x120..=0x12B | 0x130..=0x135 | 0x140..=0x15F | 0x200..=0x203 => {
                 let h = self.io_read16(a & !1);
                 (if a & 1 != 0 { h >> 8 } else { h }) as u8
             }
@@ -1397,7 +1512,7 @@ impl Bus {
             0x52 => self.io16(a) & 0x1F1F,
             0x100 | 0x104 | 0x108 | 0x10C => self.timer_count((a - 0x100) / 4, self.cycles),
             0x102 | 0x106 | 0x10A | 0x10E => self.timers[(a - 0x100) / 4].ctrl,
-            0x128 => self.siocnt_read(),
+            0x120..=0x12B | 0x134 | 0x140..=0x15F => self.sio_read(a),
             0x130 => 0x3FF & !self.keys,
             // The Advance's own sound registers, not the Game Boy sound chip's mirror of them:
             // several bits are fixed, which is how a game tells the Advance's registers from the
@@ -1426,7 +1541,7 @@ impl Bus {
                 self.io16(a) & Self::sound_mask(a)
             }
             0x66 | 0x6A | 0x6E | 0x76 | 0x7A | 0x7E | 0x86 | 0x8A => 0,
-            0x8C | 0x8E => (self.open_bus & 0xFFFF) as u16,
+            0x8C | 0x8E => (self.open_bus >> ((a & 2) * 8)) as u16,
             0x90 | 0x92 | 0x94 | 0x96 | 0x98 | 0x9A | 0x9C | 0x9E => self.io16(a),
             // A channel's count is written, not read back (the count and the switch are two
             // halfwords, and only the switch's answers), and the switch leaves out the bits the
@@ -1439,10 +1554,10 @@ impl Bus {
             // driven; the ones a game may write but never read (the video and sound FIFO
             // registers, the address registers, and the whole gap above them) read the shared
             // lines instead.
-            0x136 | 0x142 | 0x15A | 0x206 | 0x20A | 0x302 => 0,
+            0x136 | 0x206 | 0x20A | 0x302 => 0,
             0x10..=0x1F | 0x20..=0x3F | 0x40..=0x47 | 0x4C..=0x4F | 0x54..=0x5F
             | 0xA0..=0xB7 | 0xBC..=0xC3 | 0xC8..=0xCF | 0xD4..=0xDB | 0xE0..=0xFF => {
-                (self.open_bus & 0xFFFF) as u16
+                (self.open_bus >> ((a & 2) * 8)) as u16
             }
             _ => self.io16(a),
         }
@@ -1453,6 +1568,7 @@ impl Bus {
             0xA0..=0xA3 => self.fifo_push(0, v as i8),
             0xA4..=0xA7 => self.fifo_push(1, v as i8),
             0x202 | 0x203 => self.io[a] &= !v,
+            0x300 | 0x301 if self.exec_pc >= 0x4000 => {} // only the BIOS can reach these
             0x301 => self.halted = true,
             _ => {
                 if let Some(r) = Self::psg_reg(a) {
@@ -1571,7 +1687,13 @@ impl Bus {
                     self.apu.write(0xFF26, 0x00);
                 }
             }
-            0x100 | 0x104 | 0x108 | 0x10C => self.timers[(a - 0x100) / 4].reload = v,
+            0x100 | 0x104 | 0x108 | 0x10C => {
+                // Like the control register it lands a cycle after the write: a timer that
+                // overflows in that cycle still starts again from the old value.
+                let i = (a - 0x100) / 4;
+                self.reload_was[i] = (self.cycles + 1, self.timers[i].reload);
+                self.timers[i].reload = v;
+            }
             0x102 | 0x106 | 0x10A | 0x10E => self.timer_control((a - 0x100) / 4, v),
             0x204 => {
                 // Bit 13 is unused and bit 15 says it is an Advance (0), read-only.
@@ -1612,6 +1734,10 @@ impl Bus {
                     self.sio_start();
                 }
             }
+            0x120 | 0x122 if self.in_multi() => {} // the words that came in, read only
+            0x124 | 0x126 | 0x150..=0x157 => {}
+            0x140 => self.set_io16(a, v & 0x40), // the low three are switched off by writing 1
+            0x158 => self.set_io16(a, v & 0x30),
             0x130 => {}
             0x134 => {
                 self.set_io16(a, v);
@@ -1628,17 +1754,17 @@ impl Bus {
             0x202 => {
                 let cur = self.io16(0x202);
                 self.set_io16(0x202, cur & !v);
-                self.irq_commit_check();
+                self.irq_commit_check(self.io[0x208] & 1 != 0);
                 // Clearing a flag inside the interrupt's seven cycles cancels it.
                 if self.io16(0x202) & self.io16(0x200) == 0 && !self.irq_committed {
                     self.irq_pending = false;
                 }
             }
+            0x300 if self.exec_pc >= 0x4000 => {}
             0x300 => {
-                self.io[0x300] = v as u8;
-                if v & 0x8000 == 0 {
-                    // HALTCNT in the high byte; a 16-bit write to $300 halts too.
-                }
+                // The flag that says the console has started, once set, stays set; HALTCNT is
+                // the high byte.
+                self.io[0x300] |= v as u8 & 1;
                 self.halted = true;
             }
             // Switching interrupts on (IE) or the master switch (IME) starts the seven cycles
@@ -1647,9 +1773,10 @@ impl Bus {
                 // A change to IE or IME lands three cycles after the write (GBAHawk,
                 // GBA_System.cpp: "changes to IRQ that happen due to writes should take place in
                 // 3 cycles"). The delay before the handler is entered starts from there.
+                let was_on = self.io[0x208] & 1 != 0;
                 self.set_io16(a, v);
                 self.irq_write_at = self.cycles + 3;
-                self.irq_commit_check();
+                self.irq_commit_check(was_on);
                 self.irq_ready();
                 // A flag that was raised while interrupts were masked has already run
                 // its delay out: turning the switch on starts the seven cycles again
@@ -1669,11 +1796,10 @@ impl Bus {
         let src = u32::from(self.io16(base)) | u32::from(self.io16(base + 2)) << 16;
         let dst = u32::from(self.io16(base + 4)) | u32::from(self.io16(base + 6)) << 16;
         let d = &mut self.dma[ch];
-        // The address a transfer starts at is kept whole, the cartridge's bits included:
-        // channel 0 cannot reach the cartridge, but that is its bus falling short (see the
-        // read in `dma_channel`), not the address being rewritten — masked there, the suite's
-        // cartridge loads read the BIOS area instead.
-        d.src = src & 0x0FFF_FFFF;
+        // Channel 0's source register is a bit short, so it cannot reach the cartridge at all:
+        // a cartridge address lands in the BIOS area, where a transfer reads what the last one
+        // left on the lines (see `dma_channel`), and a save-memory one in video memory.
+        d.src = src & if ch == 0 { 0x07FF_FFFF } else { 0x0FFF_FFFF };
         d.dst = dst & if ch == 3 { 0x0FFF_FFFF } else { 0x07FF_FFFF };
         d.active = true;
         self.dma_reload_count(ch);
@@ -1710,6 +1836,9 @@ impl Bus {
                     self.dma_deferred |= 1 << ch;
                     continue;
                 }
+                if self.cycles < self.dma_end[ch] {
+                    continue; // still busy with the last one, whose time is yet to be run through
+                }
                 self.run_dma(ch);
             }
         }
@@ -1722,7 +1851,12 @@ impl Bus {
     fn run_dma(&mut self, ch: usize) {
         if self.in_dma {
             // A DMA came due while another is running: it waits its turn in that run.
-            self.dma_wait |= 1 << ch;
+            // The one that is running does not queue itself, though: a transfer longer than its
+            // own period (a VBlank one of a whole frame or more) misses the trigger, where
+            // queueing it had it start over for ever and the console never got the bus back.
+            if self.dma_running != ch as u8 {
+                self.dma_wait |= 1 << ch;
+            }
             return;
         }
         // A transfer can read and write the sound registers: the sound chip catches up first.
@@ -1730,12 +1864,23 @@ impl Bus {
         self.fast_until = 0;
         self.in_dma = true;
         self.dma_wait = 1 << ch;
+        let start = self.now();
         while self.dma_wait != 0 {
+            if self.now() - start > FRAME {
+                // Channels that keep coming due during each other hold the bus for good, on the
+                // console as well, but its picture goes on. So does this one: what is waiting
+                // runs at the next bus access, and the frame gets to end in between.
+                self.dma_deferred |= std::mem::take(&mut self.dma_wait);
+                break;
+            }
             // The lowest channel number waiting is the highest priority, as on the console.
             let running = (0..4).find(|c| self.dma_wait & (1 << c) != 0).unwrap();
             self.dma_wait &= !(1 << running);
             // A channel cut into part way puts itself back in the queue, to carry on after.
+            self.dma_running = running as u8;
             self.dma_channel(running);
+            self.dma_running = NO_CHANNEL;
+            self.dma_end[running] = self.now();
         }
         self.in_dma = false;
     }
@@ -1769,11 +1914,15 @@ impl Bus {
         #[cfg(feature = "gba_trace")]
         eprintln!("DMA{ch} start now={} src={:08X} dst={:08X} cnt={:04X} resume={:?}", self.now(), self.dma[ch].src, self.dma[ch].dst, cnt, resume);
         let (mut s, mut d) = (self.dma[ch].src, self.dma[ch].dst);
-        // Two internal cycles (four when both ends are on the cartridge), half before the
-        // transfer and half after it; the first unit is a non-sequential read and write, and
-        // every one after it sequential.
+        // Two internal cycles, half before the transfer and half after it; the first unit is a
+        // non-sequential read and write, and every one after it sequential. With both ends on
+        // the cartridge its bus is already open after the first read, so the first write is
+        // sequential too.
         let cart = |a: u32| (0x08..=0x0F).contains(&(a >> 24));
-        let internal = if cart(s) && cart(d) { 2 } else { 1 };
+        let both_cart = cart(s) && cart(d);
+        // Out of the cartridge the address only ever counts up, whatever the setting says: the
+        // cartridge does its own counting.
+        let sctl = if (0x08..=0x0D).contains(&(s >> 24)) { 0 } else { sctl };
         let (mut left, first_seq) = match resume {
             Some((left, seq)) => (left, seq),
             None => {
@@ -1781,22 +1930,19 @@ impl Bus {
                 if self.dma[ch].dst >> 24 == 0x0D {
                     self.save.eeprom_dma(count);
                 }
-                self.idle(internal);
+                self.idle(1);
                 (count, false)
             }
         };
         while left > 0 {
             let seq = first_seq || left < if fifo { 4 } else { self.dma[ch].count };
-            let cart_read = ch == 0 && (0x08..=0x0F).contains(&(s >> 24));
+            // Below the work RAM nothing answers a transfer (the BIOS only opens up to the
+            // processor): the channel carries what it carried last once more.
+            let nothing = s < 0x0200_0000;
             let v = if word {
                 self.data(s & !3, true, seq);
-                if cart_read {
-                    // Channel 0's bus stops short of the cartridge, so a read there takes what
-                    // the data lines carry: the last unit a transfer moved, aligned down
-                    // whatever the address was. (The mGBA suite loads from a cartridge with
-                    // channel 0 and expects the word EWRAM held, the same for all three
-                    // unaligned addresses; its DMA tests expect the IWRAM word the same way.)
-                    self.dma_bus
+                if nothing {
+                    self.dma_bus[ch]
                 } else if self.eeprom_at(s) {
                     let lo = u32::from(self.save.eeprom_read());
                     lo | u32::from(self.save.eeprom_read()) << 16
@@ -1805,26 +1951,30 @@ impl Bus {
                 }
             } else {
                 self.data(s & !1, false, seq);
-                if cart_read {
-                    self.dma_bus & 0xFFFF
-                } else if self.eeprom_at(s) {
-                    u32::from(self.save.eeprom_read())
+                if nothing {
+                    self.dma_bus[ch]
                 } else {
-                    self.peek16(s & !1)
+                    // A halfword sits on both halves of the lines.
+                    let h = if self.eeprom_at(s) {
+                        u32::from(self.save.eeprom_read())
+                    } else {
+                        self.peek16(s & !1)
+                    };
+                    h | h << 16
                 }
             };
-            // A halfword taken as a fallback leaves the rest of the lines as they were: the
-            // word a transfer put there is what the next four-byte read still finds.
-            if !cart_read {
-                self.dma_bus = v;
-            }
+            self.dma_bus[ch] = v;
+            self.open_bus = v;
+            self.dma_was_last = true;
+            self.dma_last = v;
+            let seq = seq || both_cart;
             if word {
                 self.data(d & !3, true, seq);
                 self.poke16(d & !3, v as u16);
                 self.poke16((d & !3) + 2, (v >> 16) as u16);
             } else {
                 self.data(d & !1, false, seq);
-                self.poke16(d & !1, v as u16);
+                self.poke16(d & !1, (v >> ((d & 2) * 8)) as u16);
             }
             s = match sctl { 0 | 3 => s.wrapping_add(step), 1 => s.wrapping_sub(step), _ => s };
             d = match dctl { 0 | 3 => d.wrapping_add(step), 1 => d.wrapping_sub(step), _ => d };
@@ -1843,7 +1993,7 @@ impl Bus {
         if resume.is_none() {
             // The second half of the transfer's internal cycles, charged only when the
             // transfer started fresh, as the console charges them.
-            self.idle(internal);
+            self.idle(1);
         }
         if cnt & 0x4000 != 0 {
             self.request_irq(IRQ_DMA0 << ch);
@@ -2066,6 +2216,11 @@ impl Bus {
         let now = self.cycles + 1;
         let was_on = self.timers[i].ctrl & 0x80 != 0;
         if self.timer_free(i) {
+            // An overflow in the cycle the write takes to land still happens.
+            let at = self.timer_overflow_at(i);
+            if at <= now {
+                self.timer_overflow(i, at);
+            }
             self.timers[i].counter = self.timer_count(i, now);
         }
         let ctrl = v & 0xC7;
@@ -2123,7 +2278,8 @@ impl Bus {
 
     fn timer_overflow(&mut self, i: usize, at: u64) {
         self.next_timer = None;
-        self.timers[i].counter = self.timers[i].reload;
+        let (landed, old) = self.reload_was[i];
+        self.timers[i].counter = if at <= landed { old } else { self.timers[i].reload };
         self.tm.timer_at[i] = at;
         if self.timers[i].ctrl & 0x40 != 0 {
             self.request_irq(IRQ_TIMER0 << i);
@@ -2224,7 +2380,14 @@ impl Bus {
             self.irq_write_at = 0;
             self.irq_ready();
         }
+        let start = self.cycles;
         while self.pending > 0 {
+            if self.frame_ready && self.cycles - start > FRAME {
+                // Transfers that come due faster than they can be done: the frame gets to end
+                // all the same, and what they still owe is run through after it.
+                self.fast_until = 0;
+                return;
+            }
             let n = self.pending;
             self.pending = 0;
             self.advance(n);

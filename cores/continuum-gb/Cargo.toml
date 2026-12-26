@@ -21,6 +21,8 @@ libc = "0.2"
 trace = []
 # Prints every Advance bus access with its cycles (the timing test programs). Test only.
 gba_trace = []
+# Lets a list stand in for the Advance's bus (tests/sst.rs). Test only: scripts/test-all.sh.
+bus_script = []
 
 [dev-dependencies]
 png = "0.17"

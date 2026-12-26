@@ -15,9 +15,31 @@ fn wr32(bus: &mut Bus, a: u32, v: u32) {
     bus.write32(a, v);
 }
 
+/// Cycles of a call that go on getting into the BIOS, finding the call and getting out again,
+/// whatever it then does, past reading the instruction. This and the costs of the calls themselves are measured against the
+/// mGBA suite's timing tests, taken from a real console.
+const CALL: u32 = 38;
+/// The part of that which comes after the interrupt a Halt waited for.
+pub const WAIT_END: u32 = 18;
+/// The same for IntrWait, which looks at the flags once more before it returns.
+const INTR_WAIT_END: u32 = 37;
+
 pub fn swi(cpu: &mut Cpu, bus: &mut Bus, n: u32) {
     bus.bios_latch = 0xE3A0_2004;
-    bus.idle(3);
+    if matches!(n, 0x04 | 0x05) && cpu.r[3] == WAITING {
+        // Still inside the same call, woken by an interrupt.
+        bus.idle(3);
+    } else {
+        // The BIOS reads the call's number out of the instruction that made it.
+        bus.idle(4);
+        bus.read8(cpu.pc.wrapping_sub(2));
+        bus.idle(match n {
+            0x02 | 0x03 => CALL - WAIT_END,
+            _ => CALL,
+        });
+    }
+    // The call runs inside the BIOS: what only the BIOS may write is open to it.
+    bus.exec_pc = 0x190;
     let r = &mut cpu.r;
     match n {
         0x00 => {
@@ -71,12 +93,19 @@ pub fn swi(cpu: &mut Cpu, bus: &mut Bus, n: u32) {
             r[0] = q as u32;
             r[1] = rem as u32;
             r[3] = q.unsigned_abs();
+            // A step for every bit the quotient can have.
+            let steps = (den.leading_zeros() as i32 - num.leading_zeros() as i32).max(1);
+            bus.idle(11 + 13 * steps as u32);
         }
-        0x08 => r[0] = isqrt(r[0]),
+        0x08 => {
+            bus.idle(sqrt_cycles(r[0]));
+            r[0] = isqrt(r[0]);
+        }
         0x09 => {
             // ArcTan: the BIOS's own approximation, and the two values its working leaves in r1
             // and r3 (a real call leaves them there, so a game that reads them back gets these).
             let (v, a, b) = arctan(r[0] as i32);
+            bus.idle(arctan_cycles(r[0] as i32));
             r[0] = v as u32;
             r[1] = a as u32;
             r[3] = b as u32;
@@ -86,7 +115,17 @@ pub fn swi(cpu: &mut Cpu, bus: &mut Bus, n: u32) {
             // is built out of ArcTan in whichever quadrant the pair falls in - so it carries the
             // console's own approximation, the angle a game that rotates its objects was written
             // against, rather than a truer arctangent no console ever returned.
-            let (v, a) = arctan2(r[0] as i32, r[1] as i32);
+            let (x, y) = (r[0] as i32, r[1] as i32);
+            let (v, a) = arctan2(x, y);
+            // One division and one ArcTan, or on an axis neither.
+            bus.idle(if x == 0 || y == 0 {
+                11
+            } else {
+                let (up, down) = if x.unsigned_abs() >= y.unsigned_abs() { (y, x) } else { (x, y) };
+                let up = up.wrapping_shl(14);
+                let steps = (down.leading_zeros() as i32 - up.leading_zeros() as i32).max(1);
+                11 + 13 * steps as u32 + arctan_cycles(up.wrapping_div(down))
+            });
             r[0] = v as u32 & 0xFFFF;
             if let Some(a) = a {
                 r[1] = a as u32;
@@ -554,6 +593,7 @@ fn intr_wait(cpu: &mut Cpu, bus: &mut Bus, again: bool) {
         bus.write16(0x0300_7FF8, flags & !want);
     } else if flags & want != 0 {
         bus.write16(0x0300_7FF8, flags & !want);
+        bus.idle(INTR_WAIT_END);
         cpu.r[3] = 0;
         return;
     }
@@ -585,6 +625,64 @@ fn isqrt(mut x: u32) -> u32 {
         bit >>= 2;
     }
     res
+}
+
+/// Cycles the console's Sqrt takes. It starts from a power of two and closes in on the root by
+/// dividing (one shift and one subtraction at a time) until the guess stops getting smaller.
+fn sqrt_cycles(x: u32) -> u32 {
+    if x == 0 {
+        return 53;
+    }
+    let mut guess = 1u32;
+    let mut cycles = 15;
+    let mut rest = x;
+    while guess < rest {
+        rest >>= 1;
+        guess <<= 1;
+        cycles += 6;
+    }
+    loop {
+        cycles += 6;
+        // Line the guess up under `x`, a bit at a time, then divide back down.
+        let mut top = guess;
+        loop {
+            cycles += 5;
+            let was = top;
+            if top <= x >> 1 {
+                top <<= 1;
+            }
+            if was >= x >> 1 {
+                break;
+            }
+        }
+        cycles += 8 * (guess.leading_zeros() - top.leading_zeros() + 1);
+        let next = guess.wrapping_add(x / guess) >> 1;
+        if next >= guess {
+            return cycles;
+        }
+        guess = next;
+    }
+}
+
+/// Cycles one multiply spends on its second factor: one for each byte that is not just sign.
+fn mul_cycles(v: i32) -> u32 {
+    let used = 32 - (v ^ (v >> 31)).leading_zeros();
+    used.div_ceil(8).max(1)
+}
+
+/// Cycles the console's ArcTan takes: its eight multiplies depend on the numbers.
+fn arctan_cycles(x: i32) -> u32 {
+    let square = x.wrapping_mul(x);
+    let a = (square >> 14).wrapping_neg();
+    let mut term = 0xA9i32.wrapping_mul(a);
+    let mut cycles = 37 + mul_cycles(square) + mul_cycles(term);
+    let mut b = (term >> 14).wrapping_add(0x390);
+    for k in [0x91C, 0xFB6, 0x16AA, 0x2081, 0x3651, 0xA2F9] {
+        term = b.wrapping_mul(a);
+        cycles += mul_cycles(term);
+        b = (term >> 14).wrapping_add(k);
+    }
+    cycles
 }
 
 /// ArcTan: the angle of a tangent in a turn of 65536, worked out from the polynomial a real
@@ -668,37 +766,66 @@ fn register_ram_reset(bus: &mut Bus, f: u32) {
     }
 }
 
+/// The two copying calls refuse to read the BIOS itself: nothing below the work RAM, at either
+/// end of what is asked for, is copied at all.
+fn copy_refused(src: u32, bytes: u32) -> bool {
+    let low = |a: u32| a & 0x0E00_0000 == 0;
+    low(src) || low(src.wrapping_add(bytes & 0x1F_FFFF))
+}
+
 fn cpu_set(bus: &mut Bus, src: u32, dst: u32, ctl: u32) {
     let count = ctl & 0x1F_FFFF;
     let fixed = ctl & (1 << 24) != 0;
     let word = ctl & (1 << 26) != 0;
     let step = if word { 4 } else { 2 };
+    if copy_refused(src, count.wrapping_mul(step)) {
+        return;
+    }
+    // The addresses go out as they are: memory lines them up itself, except the save chip,
+    // and an odd halfword comes in turned round, as for any other program.
+    let read = |bus: &mut Bus, a: u32| {
+        if word { bus.read32(a) } else { (bus.read16(a) >> ((a & 1) * 8)) & 0xFFFF }
+    };
     let (mut s, mut d) = (src, dst);
+    let mut v = if fixed && count > 0 { read(bus, s) } else { 0 };
     for _ in 0..count {
-        if word {
-            let v = bus.read32(s & !3);
-            bus.write32(d & !3, v);
-        } else {
-            let v = bus.read16(s & !1);
-            bus.write16(d & !1, v as u16);
-        }
         if !fixed {
+            v = read(bus, s);
             s = s.wrapping_add(step);
         }
+        if word {
+            bus.write32(d, v);
+        } else {
+            bus.write16(d, v as u16);
+        }
         d = d.wrapping_add(step);
+        // The loop around the copy: compare, load, store, branch.
+        bus.idle(if fixed { 5 } else { 7 });
     }
 }
 
+/// Copies or fills eight words at a time, each eight in one block transfer.
 fn cpu_fast_set(bus: &mut Bus, src: u32, dst: u32, ctl: u32) {
-    let count = (ctl & 0x1F_FFFF).div_ceil(8) * 8;
+    let blocks = (ctl & 0x1F_FFFF).div_ceil(8);
     let fixed = ctl & (1 << 24) != 0;
-    let (mut s, mut d) = (src & !3, dst & !3);
-    let fill = bus.read32(s);
-    for _ in 0..count {
-        let v = if fixed { fill } else { bus.read32(s) };
-        bus.write32(d, v);
-        s = s.wrapping_add(4);
-        d = d.wrapping_add(4);
+    if copy_refused(src, blocks * 32) {
+        return;
+    }
+    let (mut s, mut d) = (src, dst);
+    let mut words = [if fixed && blocks > 0 { bus.read32(s) } else { 0 }; 8];
+    bus.idle(16);
+    for _ in 0..blocks {
+        if !fixed {
+            for (i, w) in words.iter_mut().enumerate() {
+                *w = bus.read32_seq(s, i > 0);
+                s = s.wrapping_add(4);
+            }
+        }
+        for (i, w) in words.iter().enumerate() {
+            bus.write32_seq(d, *w, i > 0);
+            d = d.wrapping_add(4);
+        }
+        bus.idle(8);
     }
 }
 
