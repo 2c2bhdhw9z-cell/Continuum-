@@ -1272,6 +1272,11 @@ impl Apu {
 
     // ------------------------------------------------------------ the CPU's side
 
+    /// The registers and wave memory as last written, whatever a read of them hides.
+    pub fn written(&self) -> &[u8] {
+        &self.regs
+    }
+
     pub fn read(&self, addr: u16) -> u8 {
         let mut i = (addr - 0xFF10) as usize;
         if addr == 0xFF26 {

@@ -6,6 +6,7 @@ use crate::bus::Bus;
 use crate::cart::Cart;
 use crate::compat;
 use crate::cpu::Cpu;
+use crate::unlicensed::{Board, Unlicensed};
 
 /// T-cycles in one frame (154 lines of 456 dots).
 pub const FRAME_CYCLES: u64 = 70_224;
@@ -59,6 +60,8 @@ pub struct WaitLoop {
 
 /// Marks the timing block of a save state (`GameBoy::save_state`).
 const TIMING_MAGIC: &[u8; 4] = b"TIME";
+/// Starts an unlicensed board's registers, after that.
+const UNLICENSED_MAGIC: &[u8; 4] = b"UNLB";
 
 /// The longest loop watched, in instructions.
 const WAIT_LOOP_MAX: usize = 16;
@@ -285,7 +288,8 @@ impl GameBoy {
 
     fn build(cart: Cart, cgb: bool) -> GameBoy {
         let mut bus = Bus::new(cart);
-        bus.ppu.boot_logo(&bus.cart.rom);
+        let shown = bus.cart.unlicensed.board.header(&bus.cart.rom);
+        bus.ppu.boot_logo(shown.as_ref().unwrap_or(&bus.cart.rom));
         let cpu = if cgb {
             bus.cgb = true;
             bus.cgb_hardware = true;
@@ -427,6 +431,11 @@ impl GameBoy {
         // And after that, where every part of the machine is within its M-cycle and its line.
         out.extend(TIMING_MAGIC);
         out.extend(bincode::serialize(&(&self.bus.ppu.clock, &self.bus.clocking, &self.cpu.pause)).unwrap_or_default());
+        // And the registers of an unlicensed board, for the few cartridges that have one.
+        if self.bus.cart.unlicensed.board != Board::Licensed {
+            out.extend(UNLICENSED_MAGIC);
+            out.extend(bincode::serialize(&self.bus.cart.unlicensed).unwrap_or_default());
+        }
         // A BESS footer, so another BESS-compliant emulator can read this state as a
         // portable best-effort state (its CORE block points at the raw buffers above).
         // The native decoder ignores trailing bytes, so an older cBoy loads it too.
@@ -436,14 +445,9 @@ impl GameBoy {
 
     pub fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
         if data.len() < 8 || (&data[..8] != STATE_MAGIC && &data[..8] != LEGACY_STATE_MAGIC) {
-            // Not a cBoy state: say whether it is a foreign BESS state, and whose,
-            // instead of just reporting a bad magic.
-            if let Some(info) = crate::bess::find_bess(data) {
-                let who = info.name.as_deref().unwrap_or("an unknown emulator");
-                let model = info.model.as_deref().unwrap_or("?");
-                return Err(format!(
-                    "BESS save state from {who} (model {model}), not a cBoy state; best-effort import is not implemented"
-                ));
+            // Not cBoy's own: another emulator's may still carry what it takes (BESS).
+            if crate::bess::find_bess(data).is_some() {
+                return crate::bess::import(self, data);
             }
             return Err("not a cBoy Game Boy state".into());
         }
@@ -468,6 +472,18 @@ impl GameBoy {
             // An older state: the sound channels carry over from the way they were saved then.
             None => next.bus.apu.adopt_legacy(),
         }
+        let board = self.bus.cart.unlicensed.board;
+        let mut unlicensed = Unlicensed::new(board);
+        if let (true, Some(t)) = (board != Board::Licensed, timing) {
+            type Timing = (crate::ppu::Clock, crate::bus::Clocking, crate::cpu::Pause);
+            let clock: Timing = crate::state_decode(t)?;
+            let used = bincode::serialized_size(&clock).map_err(|e| e.to_string())? as usize;
+            if let Some(rest) = t.get(used..).and_then(|r| r.strip_prefix(&UNLICENSED_MAGIC[..])) {
+                unlicensed = crate::state_decode(rest)?;
+                unlicensed.board = board;
+            }
+        }
+        next.bus.cart.unlicensed = unlicensed;
         next.bus.cart.rom = std::mem::take(&mut self.bus.cart.rom);
         // The cheat codes the app switched on stay on (they're not in the state).
         next.bus.cheats = std::mem::take(&mut self.bus.cheats);

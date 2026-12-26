@@ -1700,6 +1700,25 @@ final class SaveStates: ObservableObject {
         return url
     }
 
+    /// A Game Boy save state from another emulator (SameBoy, BGB, Emulicious), which ends in
+    /// "BESS": the shared layout cBoy can go on from. cBoy checks the game and the console itself
+    /// when it loads. Nil for any other file.
+    private static func foreignGameBoyState(_ data: Data, gameId: String) -> UnpackedStateExport? {
+        guard data.count > 0xD0, data.suffix(4) == Data("BESS".utf8) else { return nil }
+        let meta = StateExportRecord(
+            gameId: gameId,
+            coreId: "continuum_gb",
+            coreVersion: nil,
+            byteCount: UInt64(data.count),
+            frame: 0,
+            createdAt: 0,
+            slot: 0,
+            label: "from another emulator",
+            coreOptions: nil
+        )
+        return UnpackedStateExport(meta: meta, payload: data, picture: nil)
+    }
+
     /// Imports a `.continuumstate` file into the first free slot of `gameId`.
     ///
     /// THE SAME GATE AS EVERY OTHER STATE. The import stores the core id, core version, core
@@ -1716,8 +1735,11 @@ final class SaveStates: ObservableObject {
         do {
             unpacked = try unpackStateExport(bytes: data)
         } catch {
-            report("import failed: \(fileName): \(error)")
-            return false
+            guard let foreign = Self.foreignGameBoyState(data, gameId: gameId) else {
+                report("import failed: \(fileName): \(error)")
+                return false
+            }
+            unpacked = foreign
         }
         let meta = unpacked.meta
         guard meta.gameId == gameId else {

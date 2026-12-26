@@ -295,6 +295,18 @@ impl Cpu {
         }
     }
 
+    /// The registers of another emulator's save state: PC, AF, BC, DE, HL and SP, the interrupt
+    /// switch, and whether it runs (0), is halted (1) or stopped (2).
+    pub(crate) fn import(&mut self, regs: [u16; 6], ime: bool, state: u8) {
+        *self = Cpu { pc: regs[0], a: (regs[1] >> 8) as u8, f: regs[1] as u8 & 0xF0, sp: regs[5], ime, ..Cpu::default() };
+        self.set_bc(regs[2]);
+        self.set_de(regs[3]);
+        self.set_hl(regs[4]);
+        self.halted = state == 1;
+        self.stopped = state == 2;
+        self.pause.outside_hblank = true;
+    }
+
     /// The CPU stops running instructions until an interrupt is asked for.
     fn sleep(&mut self, bus: &mut Bus) {
         self.halted = true;

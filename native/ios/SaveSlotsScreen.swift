@@ -381,7 +381,8 @@ struct SaveSlotsSheet: View {
             // Rust and written through the battery save path above. See SaveFormats.swift.
             SaveFileButtons(entry: entry, host: host, saveStates: saveStates)
             SettingsNote(
-                "An imported state only loads on the emulator that made it. The battery save is "
+                "An imported state only loads on the emulator that made it, but cBoy also takes "
+                + "Game Boy states from SameBoy, BGB and Emulicious. The battery save is "
                 + "the game's own save from its menu, the .srm file other emulators use."
             )
         }

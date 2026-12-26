@@ -451,6 +451,34 @@ impl Ppu {
         self.clock.lyc_line = self.lyc_eq;
     }
 
+    /// The picture's registers from another emulator's save state (BESS). It says which line and
+    /// which mode, not how far along the line, so the line goes on from that mode's start; one
+    /// that was being drawn goes on from its HBlank.
+    pub(crate) fn import(&mut self, io: &[u8]) {
+        (self.lcdc, self.stat_enable) = (io[0x40], io[0x41] & 0x78);
+        (self.scy, self.scx, self.lyc) = (io[0x42], io[0x43], io[0x45]);
+        (self.bgp, self.obp0, self.obp1) = (io[0x47], io[0x48], io[0x49]);
+        (self.wy, self.wx) = (io[0x4A], io[0x4B]);
+        (self.first_line, self.wy_hit, self.window_line) = (false, false, 0xFF);
+        self.hblank_at = 260;
+        self.fifo = fifo::Fifo::default();
+        let mode = if self.on() { io[0x41] & 3 } else { 0 };
+        self.ly = if self.on() { io[0x44].min(153) } else { 0 };
+        // LY reads 0 for most of the last line of VBlank.
+        if mode == 1 && self.ly < 144 {
+            self.ly = 153;
+        }
+        self.dot = match mode {
+            _ if !self.on() => 0,
+            2 => 0,
+            1 => 12,
+            _ => 262,
+        };
+        self.mode = if mode == 3 { 0 } else { mode };
+        self.lyc_eq = self.on() && io[0x44] == self.lyc;
+        self.stat_line = self.lyc_eq && self.stat_enable & 0x40 != 0;
+    }
+
     /// The row of OAM the object scan is reading on a Game Boy, for the OAM corruption bug: 0 as
     /// a line begins, then the pair after the one whose objects were just looked at.
     pub fn scan_row(&self) -> Option<usize> {

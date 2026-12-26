@@ -1458,6 +1458,56 @@ impl Bus {
         self.tell_ppu_dma();
     }
 
+    /// The registers a read does not give back, for another emulator (BESS).
+    pub(crate) fn export_registers(&self, io: &mut [u8]) {
+        let regs = self.apu.written();
+        io[0x10..0x24].copy_from_slice(&regs[..0x14]);
+        io[0x30..0x40].copy_from_slice(&regs[0x20..0x30]);
+        io[0x4C] = if self.cgb { 0x80 } else { 0x04 };
+        io[0x50] = u8::from(!self.boot_on);
+        if self.cgb {
+            io[0x51..0x53].copy_from_slice(&self.hdma_src.to_be_bytes());
+            io[0x53..0x55].copy_from_slice(&self.hdma_dst.to_be_bytes());
+        }
+    }
+
+    /// The registers of another emulator's save state (BESS), set without what writing them would
+    /// set off: no sound, no copy, no interrupt.
+    pub(crate) fn import_registers(&mut self, io: &[u8], ie: u8) {
+        self.boot_on = false;
+        self.joyp_select = io[0x00] & 0x30;
+        self.sb = io[0x01];
+        self.sc = io[0x02];
+        self.timer = Timer::default();
+        self.timer.counter = u16::from(io[0x04]) << 8;
+        (self.timer.tima, self.timer.tma, self.timer.tac) = (io[0x05], io[0x06], 0xF8 | io[0x07] & 7);
+        self.apu.write(0xFF26, 0);
+        self.apu.write(0xFF26, io[0x26]);
+        for i in (0x10..0x26).chain(0x30..0x40) {
+            let trigger = matches!(i, 0x14 | 0x19 | 0x1E | 0x23);
+            self.apu.write(0xFF00 + i as u16, if trigger { io[i] & 0x7F } else { io[i] });
+        }
+        if self.cgb {
+            self.double_speed = io[0x4D] & 0x80 != 0;
+            self.speed_prepare = io[0x4D] & 1 != 0;
+            self.vbk = io[0x4F] & 1;
+            self.svbk = io[0x70] & 7;
+            self.hdma_src = u16::from(io[0x51]) << 8 | u16::from(io[0x52] & 0xF0);
+            self.hdma_dst = u16::from(io[0x53]) << 8 | u16::from(io[0x54] & 0xF0);
+            self.hdma_blocks = (io[0x55] & 0x7F) + 1;
+            self.hdma_active = io[0x55] & 0x80 == 0;
+            (self.ppu.bcps, self.ppu.ocps) = (io[0x68] & 0xBF, io[0x6A] & 0xBF);
+            self.ppu.opri = 0;
+        }
+        self.dma_reg = io[0x46];
+        self.dma_active = false;
+        self.ppu.import(io);
+        self.adopt_old_state();
+        self.ie = ie;
+        self.iflag = io[0x0F] & 0x1F;
+        self.resume_serial();
+    }
+
     /// Logs a change to FF51–FF55 that is not one of the two known good copies.
     fn watch_hdma(&mut self, reg: u8, v: u8) {
         let i = (reg - 0x51) as usize;

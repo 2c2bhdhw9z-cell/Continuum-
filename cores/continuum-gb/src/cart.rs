@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::unlicensed::{Board, Unlicensed};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MbcKind {
     None,
@@ -477,6 +479,9 @@ pub struct Cart {
     /// TAMA5's registers and clock state. Unused for every other cartridge.
     #[serde(default)]
     pub tama5: Tama5,
+    /// A board Nintendo never licensed. Saved after the state's own layout (gb.rs).
+    #[serde(skip)]
+    pub unlicensed: Unlicensed,
 }
 
 impl Cart {
@@ -530,7 +535,8 @@ fn header_checksum_ok(rom: &[u8]) -> bool {
 /// adds up (a little homebrew leaves the logo out but gets the checksum right). Used to tell a
 /// Game Boy game from a Game Boy Advance one, whose header sits somewhere else entirely.
 pub fn looks_like_gb_rom(rom: &[u8]) -> bool {
-    rom.len() >= 0x150 && (rom[0x104..0x134] == LOGO || header_checksum_ok(rom))
+    rom.len() >= 0x150
+        && (rom[0x104..0x134] == LOGO || header_checksum_ok(rom) || Board::find(rom) != Board::Licensed)
 }
 
 /// What a cartridge's chip is called, for a refusal a player can read. The ones cBoy plays are
@@ -562,6 +568,9 @@ pub fn cutoff_reason(rom: &[u8]) -> Option<String> {
     if rom.len() < 0x149 {
         return None;
     }
+    if Board::find(rom) != Board::Licensed {
+        return None; // their headers claim anything
+    }
     let declared = declared_rom_bytes(rom[0x148])?;
     if declared <= 0x8000 || rom.len() >= declared {
         return None;
@@ -589,8 +598,11 @@ impl Cart {
         if rom.len() < 0x150 {
             return Err("This file is too small to be a Game Boy game. It may have been cut short, or it may not be a game at all.".into());
         }
-        let t = rom[0x147];
+        let board = Board::find(&rom);
+        let shown = board.header(&rom);
+        let t = if board.alone() { 0 } else { rom[0x147] };
         let (kind, battery, rtc) = match t {
+            _ if board.over_mbc5() => (MbcKind::Mbc5, matches!(t, 0x03 | 0x06 | 0x0F | 0x10 | 0x13 | 0x1B | 0x1E), false),
             0x00 | 0x08 | 0x09 => (MbcKind::None, t == 0x09, false),
             0x01..=0x03 => (MbcKind::Mbc1, t == 0x03, false),
             0x0B..=0x0D => (MbcKind::Mmm01, t == 0x0C || t == 0x0D, false),
@@ -621,12 +633,15 @@ impl Cart {
             // packed two nybbles to a byte, then 8 bytes of latched time.
             MbcKind::Tama5 => 72,
             MbcKind::HuC3 | MbcKind::Camera if ram_size(rom[0x149]) == 0 => 0x2000,
+            _ if board.alone() => 0,
             _ => ram_size(rom[0x149]),
         };
         if kind == MbcKind::None && ram_len == 0 && (t == 0x08 || t == 0x09) {
             ram_len = 0x2000;
         }
-        let title: String = rom[0x134..0x143]
+        let header = shown.as_ref().unwrap_or(&rom);
+        let header_flag = header[0x143];
+        let title: String = header[0x134..0x143]
             .iter()
             .take_while(|b| **b != 0)
             .map(|b| *b as char)
@@ -660,7 +675,7 @@ impl Cart {
                 rom[base + 0x143],
             )
         } else {
-            (title, rom[0x143])
+            (title, header_flag)
         };
         let mut cart = Cart {
             cgb_flag,
@@ -687,6 +702,7 @@ impl Cart {
             mmm01: Mmm01::default(),
             mbc6: Mbc6::default(),
             tama5: Tama5 { regs: [1, 0, 0, 0, 0, 0, 0, 0], ..Tama5::default() },
+            unlicensed: Unlicensed::new(board),
         };
         if kind == MbcKind::Tama5 {
             // The clock pages start empty, with each page's register (index $D) holding its
@@ -713,6 +729,10 @@ impl Cart {
 
     pub fn read_rom(&self, addr: u16) -> u8 {
         match self.kind {
+            MbcKind::None if self.unlicensed.board != Board::Licensed => {
+                let (bank, addr) = self.unlicensed.place(addr);
+                self.rom_at(bank, addr)
+            }
             MbcKind::None => self.rom[addr as usize],
             MbcKind::Mbc1 => {
                 if addr < 0x4000 {
@@ -754,13 +774,36 @@ impl Cart {
                 if addr < 0x4000 {
                     self.rom[addr as usize]
                 } else {
-                    self.rom_at(self.rom_bank as usize, addr)
+                    let v = self.rom_at(self.rom_bank as usize, addr);
+                    if self.unlicensed.board == Board::Licensed { v } else { self.unlicensed.read(v) }
                 }
             }
         }
     }
 
+    /// The writes that put this cartridge's registers back as they are, for another emulator to
+    /// make (BESS). Empty for a cartridge without any, and for the few with more than banks.
+    pub fn register_writes(&self) -> Vec<(u16, u8)> {
+        let on = if self.ram_enabled { 0x0A } else { 0 };
+        let (low, high) = (self.rom_bank as u8, (self.rom_bank >> 8) as u8);
+        if self.unlicensed.board != Board::Licensed {
+            return Vec::new();
+        }
+        match self.kind {
+            MbcKind::Mbc1 => vec![(0, on), (0x2000, low), (0x4000, self.bank2), (0x6000, self.mode)],
+            MbcKind::Mbc2 => vec![(0, on), (0x100, low)],
+            MbcKind::Mbc3 | MbcKind::Camera => vec![(0, on), (0x2000, low), (0x4000, self.ram_bank)],
+            MbcKind::Mbc5 => vec![(0, on), (0x2000, low), (0x3000, high), (0x4000, self.ram_bank)],
+            MbcKind::HuC1 => vec![(0, if self.mode == 1 { 0x0E } else { on }), (0x2000, low), (0x4000, self.ram_bank)],
+            _ => Vec::new(),
+        }
+    }
+
     pub fn write_rom(&mut self, addr: u16, v: u8) {
+        let (addr, v) = match self.unlicensed.write(addr, v) {
+            Some(w) => w,
+            None => return,
+        };
         match self.kind {
             MbcKind::None => {}
             MbcKind::Mbc1 => match addr {

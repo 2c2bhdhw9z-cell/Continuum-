@@ -16,10 +16,11 @@
 //! Loading: cBoy's native magic still comes first, so a cBoy state (with or without
 //! a BESS footer) loads exactly as before — the footer is trailing data the native
 //! decoder ignores. A file that has a BESS footer but no cBoy magic is a foreign
-//! state; `find_bess` identifies it (emulator name, model) so the caller can say so
-//! instead of reporting a corrupt file. A full best-effort import of a foreign
-//! CORE block (rebuilding the machine from registers + buffers) is not done here.
+//! state, and `import` rebuilds the machine from its registers and buffers. What BESS does not
+//! carry starts afresh: the notes being played (the music goes on from its next ones) and how far
+//! along its line the picture was.
 
+use crate::cart::MbcKind;
 use crate::gb::{GameBoy, Model};
 use crate::ppu::CgbRev;
 
@@ -95,6 +96,89 @@ pub fn find_bess(data: &[u8]) -> Option<BessInfo> {
     if saw_end { Some(info) } else { None }
 }
 
+/// The blocks of a file with a BESS footer, in order, without the END one.
+fn blocks(data: &[u8]) -> Option<Vec<(&[u8], &[u8])>> {
+    find_bess(data)?;
+    let word = |at: usize| Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().ok()?) as usize);
+    let mut at = word(data.len() - 8)?;
+    let mut out = Vec::new();
+    loop {
+        let (id, len) = (data.get(at..at + 4)?, word(at + 4)?);
+        if id == b"END " {
+            return Some(out);
+        }
+        out.push((id, data.get(at + 8..at + 8 + len)?));
+        at += 8 + len;
+    }
+}
+
+/// Another emulator's save state of the game that is running, put into `gb`. The errors are for
+/// the player to read.
+pub fn import(gb: &mut GameBoy, data: &[u8]) -> Result<(), String> {
+    let damaged = || "This save state is damaged and cannot be loaded.".to_string();
+    let blocks = blocks(data).ok_or_else(damaged)?;
+    let find = |id: &[u8; 4]| blocks.iter().find(|(name, _)| *name == id).map(|(_, body)| *body);
+    let core = find(b"CORE").filter(|c| c.len() >= 0xD0).ok_or_else(damaged)?;
+    if let (Some(info), Some(sum)) = (find(b"INFO"), gb.bus.cart.rom.get(0x14E..0x150)) {
+        if info.get(0x10..0x12).is_some_and(|theirs| theirs != sum) {
+            return Err("This save state is from a different game.".into());
+        }
+    }
+    let io = &core[0x18..0x98];
+    let colour = core[4] == b'C' && io[0x4C] & 0x04 == 0;
+    if colour != gb.bus.cgb {
+        return Err(format!(
+            "This save state is from the game running on a {}. Pick that console in cBoy's settings, then load it again.",
+            if colour { "Game Boy Color" } else { "black-and-white Game Boy" }
+        ));
+    }
+    let mut next = gb.clone();
+    let word = |at: usize| u32::from_le_bytes([core[at], core[at + 1], core[at + 2], core[at + 3]]) as usize;
+    // What the file has of a buffer, and nothing in the rest of it.
+    let fill = |to: &mut [u8], at: usize| -> Result<(), String> {
+        let (len, from) = (word(at).min(to.len()), word(at + 4));
+        let bytes = from.checked_add(len).and_then(|end| data.get(from..end)).ok_or_else(damaged)?;
+        to[..len].copy_from_slice(bytes);
+        to[len..].fill(0);
+        Ok(())
+    };
+    fill(&mut next.bus.wram, 0x98)?;
+    fill(&mut next.bus.ppu.vram, 0xA0)?;
+    if word(0xA8) != 0 {
+        fill(&mut next.bus.cart.ram, 0xA8)?;
+    }
+    fill(&mut next.bus.ppu.oam, 0xB0)?;
+    fill(&mut next.bus.hram[..0x7F], 0xB8)?;
+    if colour {
+        fill(&mut next.bus.ppu.bg_pal, 0xC0)?;
+        fill(&mut next.bus.ppu.obj_pal, 0xC8)?;
+    }
+    let pair = |at: usize| u16::from_le_bytes([core[at], core[at + 1]]);
+    next.bus.import_registers(io, core[0x15]);
+    next.cpu.import(
+        [pair(0x08), pair(0x0A), pair(0x0C), pair(0x0E), pair(0x10), pair(0x12)],
+        core[0x14] != 0,
+        core[0x16],
+    );
+    if let Some(writes) = find(b"MBC ") {
+        for w in writes.chunks_exact(3) {
+            match u16::from_le_bytes([w[0], w[1]]) {
+                a @ 0x0000..=0x7FFF => next.bus.cart.write_rom(a, w[2]),
+                a @ 0xA000..=0xBFFF => next.bus.cart.write_ram(a, w[2]),
+                _ => return Err(damaged()),
+            }
+        }
+    }
+    if let Some(rtc) = find(b"RTC ").filter(|b| b.len() >= 0x28) {
+        for i in 0..5 {
+            next.bus.cart.rtc.regs[i] = rtc[i * 4];
+            next.bus.cart.rtc.latched[i] = rtc[0x14 + i * 4];
+        }
+    }
+    crate::memory_map::replace_game_boy(gb, next);
+    Ok(())
+}
+
 /// Append a BESS footer (raw buffers, then NAME/INFO/CORE/END blocks, then the
 /// footer) to a native cBoy state in `out`.
 pub fn append_bess(out: &mut Vec<u8>, gb: &GameBoy) {
@@ -153,6 +237,8 @@ pub fn append_bess(out: &mut Vec<u8>, gb: &GameBoy) {
     for i in 0..128 {
         core[0x18 + i] = gb.bus.raw_read(0xFF00 + i as u16);
     }
+    // The ones a game cannot read back are written as they are.
+    gb.bus.export_registers(&mut core[0x18..0x98]);
     let put32 = |core: &mut Vec<u8>, at: usize, v: u32| core[at..at + 4].copy_from_slice(&v.to_le_bytes());
     put32(&mut core, 0x98, ram_len);
     put32(&mut core, 0x9C, ram_off);
@@ -169,6 +255,20 @@ pub fn append_bess(out: &mut Vec<u8>, gb: &GameBoy) {
     put32(&mut core, 0xC8, obj_len);
     put32(&mut core, 0xCC, obj_off);
     block(out, b"CORE", &core);
+    // MBC and RTC: the cartridge's registers, as the writes that would set them again.
+    let writes = gb.bus.cart.register_writes();
+    if !writes.is_empty() {
+        let body: Vec<u8> = writes.iter().flat_map(|(a, v)| [*a as u8, (*a >> 8) as u8, *v]).collect();
+        block(out, b"MBC ", &body);
+    }
+    if gb.bus.cart.kind == MbcKind::Mbc3 && gb.bus.cart.has_rtc {
+        let rtc = &gb.bus.cart.rtc;
+        let mut body = vec![0u8; 0x30];
+        for (i, v) in rtc.regs.iter().chain(&rtc.latched).enumerate() {
+            body[i * 4] = *v;
+        }
+        block(out, b"RTC ", &body);
+    }
     // CBOY: cBoy's own transient state, which the native layout does not carry:
     // whether the CPU was stopped, the M-cycles left in a speed-switch halt, and
     // the Color's scratch bytes ($FF72/$FF73/$FF75). Another BESS reader ignores
@@ -201,6 +301,8 @@ fn model_id(gb: &GameBoy) -> [u8; 4] {
             [b'C', b'C', rev, b' ']
         }
         Model::Agb => [b'C', b'A', b' ', b' '],
+        // Started without saying which console, and in colour.
+        _ if gb.bus.cgb => *b"CC  ",
         // DMG, DMG0, MGB and anything else in the original family: no revision.
         _ => [b'G', b'D', b' ', b' '],
     }
@@ -220,6 +322,63 @@ mod tests {
         assert_eq!(info.model.as_deref(), Some("GD  "));
         // And the state still loads, footer and all.
         gb.load_state(&state).unwrap();
+    }
+
+    /// The machine rebuilt from the footer alone goes on as the one that wrote it.
+    #[test]
+    fn a_state_from_another_emulator_goes_on_from_there() {
+        for colour in [false, true] {
+            let mut rom = vec![0u8; 0x10000];
+            (rom[0x143], rom[0x147], rom[0x149]) = (if colour { 0x80 } else { 0 }, 0x1B, 2);
+            // Bank 3's first byte to C000 again and again, counting in B.
+            rom[0x100..0x103].copy_from_slice(&[0xC3, 0x50, 0x01]);
+            rom[0x150..0x15F].copy_from_slice(&[0x3E, 3, 0xEA, 0x00, 0x20, 0xFA, 0x00, 0x40, 0xEA, 0x00, 0xC0, 0x04, 0x18, 0xF7, 0]);
+            rom[3 * 0x4000] = 0x99;
+            let mut gb = GameBoy::new(rom.clone()).unwrap();
+            for _ in 0..3 {
+                gb.run_frame();
+            }
+            gb.bus.cart.ram[5] = 0x42;
+            gb.bus.ppu.vram[0x123] = 0x77;
+            gb.bus.hram[3] = 0x21;
+            (gb.bus.ppu.scx, gb.bus.ppu.lyc) = (17, 40);
+            let mut state = gb.save_state();
+            state[..8].copy_from_slice(b"SOMEBODY"); // not cBoy's any more
+            let mut other = GameBoy::new(rom.clone()).unwrap();
+            other.load_state(&state).unwrap();
+            assert_eq!((other.cpu.pc, other.cpu.b, other.cpu.sp), (gb.cpu.pc, gb.cpu.b, gb.cpu.sp));
+            assert_eq!((other.bus.cart.ram[5], other.bus.ppu.vram[0x123], other.bus.hram[3]), (0x42, 0x77, 0x21));
+            assert_eq!((other.bus.ppu.scx, other.bus.ppu.lyc, other.bus.ppu.ly), (17, 40, gb.bus.ppu.ly));
+            assert_eq!(other.bus.cart.rom_bank, 3);
+            other.bus.wram[0] = 0;
+            other.run_frame();
+            assert_eq!(other.bus.wram[0], 0x99);
+            // Another game's, and a Color's into a Game Boy, are refused in words.
+            rom[0x14E] = 1;
+            let mut wrong = GameBoy::new(rom.clone()).unwrap();
+            assert!(wrong.load_state(&state).unwrap_err().contains("different game"));
+            rom[0x14E] = 0;
+            if colour {
+                let mut grey = GameBoy::new_mode(rom, false).unwrap();
+                assert!(grey.load_state(&state).unwrap_err().contains("Game Boy Color"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_damaged_footer_is_refused_and_changes_nothing() {
+        let mut gb = GameBoy::new(vec![0u8; 0x8000]).unwrap();
+        let mut state = gb.save_state();
+        state[0] = 0;
+        let before = gb.save_state();
+        for cut in [state.len() / 2, state.len() - 9] {
+            let mut bad = state.clone();
+            bad[cut] ^= 0xFF;
+            let _ = gb.load_state(&bad); // may load, must not fall over
+            gb.load_state(&before).unwrap();
+        }
+        assert!(gb.load_state(&state[..state.len() - 5]).is_err());
+        assert_eq!(gb.save_state(), before);
     }
 
     #[test]

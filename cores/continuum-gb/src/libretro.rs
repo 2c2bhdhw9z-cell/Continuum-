@@ -1860,7 +1860,11 @@ pub unsafe extern "C" fn retro_unserialize(data: *const c_void, size: usize) -> 
     let bytes = std::slice::from_raw_parts(data as *const u8, size);
     let Ok(mut slot) = CORE.lock() else { return false };
     let Some(core) = slot.as_mut() else { return false };
-    let ok = core.load(bytes).is_ok();
+    let loaded = core.load(bytes);
+    if let Err(why) = &loaded {
+        core.gb.bus.log(format!("save state refused: {why}"));
+    }
+    let ok = loaded.is_ok();
     if ok {
         // No ghost of the picture from before the load.
         core.post.blend(&mut [], 0);

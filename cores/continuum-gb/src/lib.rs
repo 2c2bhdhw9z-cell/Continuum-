@@ -29,6 +29,7 @@ pub mod ppu;
 pub mod printer;
 pub mod sgb;
 pub mod timer;
+pub mod unlicensed;
 
 /// Decodes a save state body. Same encoding as `bincode::serialize`, but no allocation may
 /// exceed the input's size, so a corrupt length field is refused instead of exhausting memory.
