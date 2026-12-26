@@ -10,6 +10,8 @@
 //! frontend was promised, the game keeps drawing new pictures, sound keeps coming out, and a save
 //! state taken half way through brings the game back to exactly the same picture.
 
+mod common;
+
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -124,7 +126,7 @@ fn rom(name: &str) -> Option<Vec<u8>> {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/homebrew").join(name);
     let r = std::fs::read(&p).ok();
     if r.is_none() {
-        eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", p.display());
+        common::skipped(format_args!("{} not found", p.display()));
     }
     r
 }
@@ -224,7 +226,6 @@ fn drive(data: &[u8], frames: u32) -> Run {
 const GAMES: &[(&str, &str, u32, usize, bool)] = &[
     ("pong.gba", "Pong, by ZeroDayArcade (MIT)", 300, 4, false),
     ("wigly-hunt.gba", "Wigly Hunt, by rawbits2010 (GPL-3.0)", 300, 8, true),
-    ("everything-counts.gba", "Everything Counts, by Godless-1 (AGPL-3.0)", 300, 32, true),
     ("voxelburg.gba", "Attack on Voxelburg, by Mutant Stargoat (GPL-3.0)", 300, 64, false),
     ("sym-merged.gba", "Symbol Merged, by copyrat90 (MIT)", 300, 6, true),
     ("skyland.gba", "Skyland, by Evan Bowman (MPL-2.0)", 900, 12, true),

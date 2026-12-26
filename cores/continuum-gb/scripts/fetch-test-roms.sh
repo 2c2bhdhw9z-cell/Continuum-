@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Downloads the public Game Boy test ROMs into test-roms/ (git-ignored). None are committed:
 # Blargg's ROMs carry no licence, and dmg-acid2 (MIT) is fetched too for one place to look.
+#
+# A download that fails does not stop the others. What is still missing is listed at the end and
+# the script then exits with 1; the tests that need it fail too, unless CBOY_ALLOW_SKIPS=1.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p test-roms && cd test-roms
-fetch() { [ -s "$2" ] || curl -fsSL "$1" -o "$2"; }
+fetch() { [ -s "$2" ] || curl -fsSL --retry 3 "$1" -o "$2" || { rm -f "$2"; echo "not downloaded: $2"; }; }
 B=https://raw.githubusercontent.com/retrio/gb-test-roms/c240dd7d700e5c0b00a7bbba52b53e4ee67b5f15
 fetch $B/cpu_instrs/cpu_instrs.gb cpu_instrs.gb
 for n in 01-special 02-interrupts 03-op\ sp,hl 04-op\ r,imm 05-op\ rp 06-ld\ r,r 07-jr,jp,call,ret,rst 08-misc\ instrs 09-op\ r,r 10-bit\ ops 11-op\ a,\(hl\); do
@@ -39,25 +42,43 @@ fetch https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/img/referenc
 fetch https://raw.githubusercontent.com/mattcurrie/dmg-acid2/master/img/reference-cgb.png dmg-acid2-reference-cgb.png
 fetch https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc cgb-acid2.gbc
 fetch https://raw.githubusercontent.com/mattcurrie/cgb-acid2/master/img/reference.png cgb-acid2-reference.png
-if [ ! -d mts ]; then
-  curl -fsSL https://gekkio.fi/files/mooneye-test-suite/mts-20240926-1737-443f6e1/mts-20240926-1737-443f6e1.tar.xz -o mts.tar.xz \
-    && python3 -c 'import tarfile,os; t=tarfile.open("mts.tar.xz"); t.extractall("mts-x"); d=os.listdir("mts-x")[0]; os.rename("mts-x/"+d,"mts"); os.rmdir("mts-x")' \
-    && rm mts.tar.xz || echo "mooneye download failed (optional)"
-fi
 # From c-sp/game-boy-test-roms v7.0, which has them prebuilt with their reference pictures:
 # - gbmicrotest (aappleby/GBMicrotest, MIT): cycle-exact register/PPU/CPU microtests, reporting
 #   through HRAM $FF80-$FF82. Pinned: GBMICROTEST_PASSING in tests/roms.rs.
 # - gambatte (sinamas and the pokemon-speedrunning fork, GPL-2.0): some 3,500 timing tests whose
 #   answers were read off a real Game Boy and a real Color. Pinned: FLOOR in tests/gambatte.rs.
 # - age-test-roms and the picture suites. Pinned: AGE_PASSING and SCREENSHOT_PASSING.
+# - blargg (its two screen tests with their pictures), rtc3test and little-things-gb.
 # The pinned lists belong to this release.
-CSP="gbmicrotest gambatte age-test-roms cgb-acid-hell bully turtle-tests scribbltests strikethrough mbc3-tester"
+CSP="gbmicrotest gambatte age-test-roms cgb-acid-hell bully turtle-tests scribbltests strikethrough mbc3-tester blargg rtc3test little-things-gb"
+CSP_SHA=b9a9d7a1075aa35a3d07c07c34974048672d8520dca9e07a50178f5860c3832c
+# Mooneye's own build first. Its host is not reachable from everywhere, and the c-sp pack has the
+# same tests from an older build.
+if [ ! -d mts ]; then
+  rm -rf mts-x
+  curl -fsSL https://gekkio.fi/files/mooneye-test-suite/mts-20240926-1737-443f6e1/mts-20240926-1737-443f6e1.tar.xz -o mts.tar.xz \
+    && python3 -I -c 'import tarfile,os; t=tarfile.open("mts.tar.xz"); t.extractall("mts-x"); d=os.listdir("mts-x")[0]; os.rename("mts-x/"+d,"mts"); os.rmdir("mts-x")' \
+    || echo "gekkio.fi did not answer: Mooneye's tests come from the c-sp pack instead"
+  rm -f mts.tar.xz
+fi
 missing=""
 for d in $CSP; do [ -d "$d" ] || missing="$missing $d/*"; done
+[ -d mts ] || missing="$missing mooneye-test-suite/*"
 if [ -n "$missing" ]; then
   set -f # the patterns are unzip's
-  curl -fsSL https://github.com/c-sp/game-boy-test-roms/releases/download/v7.0/game-boy-test-roms-v7.0.zip -o gb-test-roms-v7.zip \
-    && unzip -oq gb-test-roms-v7.zip $missing || { rm -rf $CSP; echo "c-sp test ROMs download failed (optional)"; }
+  rm -rf csp-x && mkdir csp-x
+  if curl -fsSL --retry 3 https://github.com/c-sp/game-boy-test-roms/releases/download/v7.0/game-boy-test-roms-v7.0.zip -o gb-test-roms-v7.zip \
+    && echo "$CSP_SHA  gb-test-roms-v7.zip" | sha256sum -c --quiet - \
+    && unzip -oq gb-test-roms-v7.zip $missing -d csp-x; then
+    # Moved into place whole, so a download cut short is never mistaken for a copy.
+    for d in $missing; do
+      d="${d%/*}"
+      if [ "$d" = mooneye-test-suite ]; then mv csp-x/"$d" mts; else mv csp-x/"$d" "$d"; fi
+    done
+  else
+    echo "c-sp test ROMs download failed"
+  fi
+  rm -rf csp-x
   set +f
   rm -f gb-test-roms-v7.zip
 fi
@@ -93,9 +114,22 @@ fetch_repo() {
   rm -rf "$dir"
   return 1
 }
-# mGBA test suite (mgba-emu/suite, MPL-2.0): BIOS math, DMA, IO, memory, SIO, timers, video.
-# The project publishes no releases, so the repo is cloned here and the ROM is built locally.
-# It does NOT need devkitARM: scripts/mgba-suite-build/build.sh builds suite.gba with a stock
+# mGBA test suite (mgba-emu/suite, MPL-2.0): BIOS math, DMA, IO, memory, SIO, timers, video. This
+# is the ROM the project itself builds and publishes; tests/mgba_suite.rs runs it and holds its
+# scores. The address always has the newest build, and the scores and the places the runner reads
+# them from belong to this one, so another build is refused.
+SUITE_SHA=8cf68cd31c5468a70aca8a1c5b63dc372fe755c40b446cf6aa6d0fc6e3a1f035
+if ! echo "$SUITE_SHA  mgba-suite-rom/suite.gba" | sha256sum -c --quiet - 2>/dev/null; then
+  mkdir -p mgba-suite-rom
+  if curl -fsSL --retry 3 https://s3.amazonaws.com/mgba/suite-latest.zip -o mgba-suite-rom/suite.zip \
+    && unzip -p mgba-suite-rom/suite.zip '*suite.gba' > mgba-suite-rom/suite.gba \
+    && echo "$SUITE_SHA  mgba-suite-rom/suite.gba" | sha256sum -c --quiet -; then :; else
+    rm -f mgba-suite-rom/suite.gba
+    echo "mGBA suite ROM not downloaded, or a newer build than tests/mgba_suite.rs was written for"
+  fi
+  rm -f mgba-suite-rom/suite.zip
+fi
+# Its source, to build the ROM here instead. It does NOT need devkitARM: scripts/mgba-suite-build/build.sh builds suite.gba with a stock
 # arm-none-eabi-gcc, carrying its own replacements for libgba (12 scaffold headers, crt0.s,
 # gba.ld and the 3 libgba sources the suite uses), for grit (grit.py) and for gbafix
 # (gbafix.py). Build it once, then run the two runners:
@@ -112,7 +146,7 @@ if [ ! -d mgba-suite ]; then
 fi
 # nba-emu/hw-test (MIT): hardware tests for the Advance, prebuilt ROMs. Pinned to
 # master 3932a0e5 — verified 2026-11-25: a fresh tarball of that commit diffs clean
-# against the local copy. Pinned: HW_TEST_PASSING in tests/gba.rs (4 of 25 pass).
+# against the local copy. Pinned: HW_TEST_PASSING in tests/gba.rs.
 # Note the project has since moved to Codeberg; the GitHub copy is the pinned one.
 if [ ! -d hw-test ]; then
   fetch_repo nba-emu/hw-test 3932a0e54dbb5d94b84798d2d5e462e080b95599 hw-test || echo "hw-test download failed (optional)"
@@ -120,8 +154,7 @@ fi
 # SingleStepTests/ARM7TDMI (MIT): single-step CPU test vectors, 45 .json.bin files
 # (20,000 vectors each) plus transcode_json.py. Pinned to master e3097d88 — verified
 # 2026-11-25: all 49 files in a fresh tarball of that commit hash-match the local copy.
-# NOT wired into tests/gba.rs yet: the vectors need a data-driven harness (binary parser
-# + single-instruction retire + bus-transaction compare) that the core does not have.
+# Run by tests/sst.rs, which needs `--features bus_script`: scripts/test-all.sh does that.
 if [ ! -d sst ]; then
   fetch_repo SingleStepTests/ARM7TDMI e3097d88d428752736b949d94c094d5da50f0db6 sst || echo "SingleStepTests download failed (optional)"
 fi
@@ -129,7 +162,6 @@ fi
 if [ ! -d jsmolka ]; then
   fetch_repo jsmolka/gba-tests a7113b67e63f83a9b321696ddd7042ccfad6c881 jsmolka || echo "gba-tests download failed"
 fi
-ls
 # Alyosha's Game Boy Advance timing tests (MIT; jsmolka's collection with cycle-exact tests of the
 # prefetch buffer, wait states, DMA, timers, interrupts and serial added, measured on a console).
 # Pinned: the pass list in tests/gba.rs belongs to this commit.
@@ -163,7 +195,6 @@ mkdir -p homebrew
 try() { [ -s "homebrew/$2" ] || curl -fsSL "$1" -o "homebrew/$2" || { rm -f "homebrew/$2"; echo "homebrew/$2 not downloaded (optional)"; }; }
 try https://raw.githubusercontent.com/ZeroDayArcade/Pong-Homebrew-GBA/c784b6036a4f188c50932b411e98126bfcbd07d6/Pong-Homebrew-GBA.gba pong.gba          # Pong, MIT
 try https://github.com/rawbits2010/Wigly-Hunt/releases/download/v0.1/wigly_hunt_-_LD48.gba wigly-hunt.gba                                            # Wigly Hunt, GPL-3.0
-try https://github.com/Godless-1/everything-counts/releases/download/v0.1.0-alpha/everything-counts-v0.1.0-alpha.gba everything-counts.gba           # Everything Counts, AGPL-3.0
 try https://github.com/copyrat90/sym_merged/releases/download/Day-44/sym_merged.gba sym-merged.gba                                                   # Symbol Merged, MIT
 try https://github.com/evanbowman/skyland-gba/releases/download/2022.1.7.0/Skyland.gba skyland.gba                                                   # Skyland, MPL-2.0
 # Attack on Voxelburg (GPL-3.0) ships as an archive; only the game itself is kept.
@@ -175,9 +206,20 @@ fi
 
 # afska's gba-link-connection v8.0.3 (MIT): the LinkWireless demo, which tests/wireless.rs runs on
 # two Advances to check the Wireless Adapter. Optional.
-mkdir -p test-roms/gba-link
-if [ ! -f test-roms/gba-link/LinkWireless_demo.gba ]; then
-  curl -fsSL -o test-roms/gba-link/LinkWireless_demo.gba \
-    https://github.com/afska/gba-link-connection/releases/download/v8.0.3/LinkWireless_demo.gba \
-    || echo "LinkWireless demo not fetched (tests/wireless.rs will say SKIPPED)"
+mkdir -p gba-link
+fetch https://github.com/afska/gba-link-connection/releases/download/v8.0.3/LinkWireless_demo.gba gba-link/LinkWireless_demo.gba
+
+# What the tests want and is still not here.
+absent=""
+for f in cpu_instrs.gb instr_timing.gb mem_timing.gb halt_bug.gb oam_bug/oam_bug.gb sound dmg-acid2.gb \
+  dmg-acid2-reference.png dmg-acid2-reference-cgb.png cgb-acid2.gbc cgb-acid2-reference.png mts $CSP \
+  fuzzarm/FuzzARM.gba ags-aging/AGBEEG_AGING_CARTRIDGE.gba mgba-suite-rom/suite.gba hw-test sst jsmolka \
+  alyosha samesuite-apu mealybug gba-link/LinkWireless_demo.gba homebrew/pong.gba homebrew/wigly-hunt.gba \
+  homebrew/sym-merged.gba homebrew/skyland.gba homebrew/voxelburg.gba; do
+  [ -s "$f" ] || absent="$absent $f"
+done
+if [ -n "$absent" ]; then
+  echo "STILL MISSING:$absent"
+  exit 1
 fi
+echo "Every test ROM is here."

@@ -1466,31 +1466,6 @@ impl Bus {
         }
     }
 
-    fn io_read8(&self, a: usize) -> u8 {
-        // The halves the Advance has no sound register behind read zero, byte by byte as well
-        // as by the halfword.
-        if matches!(a, 0x66 | 0x6A | 0x6E | 0x76 | 0x7A | 0x7E | 0x86 | 0x8A) {
-            return 0;
-        }
-        if a == 0x84 {
-            // A byte of SOUNDCNT_X answers as the halfword does.
-            return self.io_read16(0x84) as u8;
-        }
-        if let Some(r) = Self::psg_reg(a) {
-            return self.apu.read(r);
-        }
-        if (0x60..0xA0).contains(&a) {
-            return self.io[a];
-        }
-        match a {
-            0x04..=0x07 | 0x100..=0x10F | 0x120..=0x12B | 0x130..=0x135 | 0x140..=0x15F | 0x200..=0x203 => {
-                let h = self.io_read16(a & !1);
-                (if a & 1 != 0 { h >> 8 } else { h }) as u8
-            }
-            _ => self.io[a],
-        }
-    }
-
     fn io_read16(&self, a: usize) -> u16 {
         match a {
             0x04 => {
@@ -1646,17 +1621,6 @@ impl Bus {
                 if !on {
                     self.tm.dma_due[ch] = u64::MAX;
                     self.next_dma = None;
-                }
-            }
-            0x84 => {
-                // SOUNDCNT_X: bit 7 switches the sound circuit on, and the four bits below it
-                // report which channels are running. The rest reads back as zero.
-                let started = self.io[0x84] & 0x80 == 0 && v & 0x80 != 0;
-                self.io[0x84] = (v as u8 & 0x80) | 0x70;
-                if started {
-                    self.apu.write(0xFF26, 0x80);
-                } else if v & 0x80 == 0 {
-                    self.apu.write(0xFF26, 0x00);
                 }
             }
             0x100 | 0x104 | 0x108 | 0x10C => {
@@ -2367,7 +2331,7 @@ impl Bus {
         while left > 0 {
             let boundary = if self.line_cycle < HBLANK_AT { HBLANK_AT } else { LINE };
             let mut step = left.min(boundary - self.line_cycle);
-            // The same as cycles_to_event, with the timers' part remembered between accesses.
+            // The next timer overflow (remembered between accesses) or link transfer's end.
             let timer_at = self.next_timer_at();
             let timer = (timer_at != u64::MAX).then(|| timer_at.saturating_sub(self.cycles));
             let event = match (timer, self.cycles_to_sio()) {
@@ -2394,19 +2358,6 @@ impl Bus {
         }
         self.sound(n);
         self.in_advance = false;
-    }
-
-    /// Cycles until the next thing that happens at a cycle of its own: a running timer's
-    /// overflow, or the link port's transfer ending.
-    fn cycles_to_event(&self) -> Option<u64> {
-        let timer = (0..4)
-            .filter(|&i| self.timer_free(i))
-            .map(|i| self.timer_overflow_at(i).saturating_sub(self.cycles))
-            .min();
-        match (timer, self.cycles_to_sio()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
     }
 
     /// The background enables as they stand after a state load: the live DISPCNT, with no

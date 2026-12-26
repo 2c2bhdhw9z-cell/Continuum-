@@ -1,6 +1,8 @@
 //! Public test ROMs, run headless. Fetch them first with scripts/fetch-test-roms.sh; a missing
 //! ROM is reported and the test is skipped (so a fresh checkout without them still builds).
 
+mod common;
+
 use std::path::PathBuf;
 
 use continuum_gb::gb::{GameBoy, Model};
@@ -11,7 +13,7 @@ fn rom(name: &str) -> Option<Vec<u8>> {
     match std::fs::read(&p) {
         Ok(b) => Some(b),
         Err(_) => {
-            eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", p.display());
+            common::skipped(format_args!("{} not found", p.display()));
             None
         }
     }
@@ -247,6 +249,7 @@ fn dmg_acid2_on_a_colour() {
 
 /// Writes the screen after N frames to $DUMP_PNG (a debugging aid, not a check).
 #[test]
+#[ignore = "a tool, not a test: set DUMP_ROM and DUMP_PNG and add --ignored"]
 fn dump_screen() {
     let (Ok(path), Ok(name)) = (std::env::var("DUMP_PNG"), std::env::var("DUMP_ROM")) else { return };
     let Some(data) = rom(&name) else { return };
@@ -268,7 +271,7 @@ fn dump_screen() {
 fn mooneye_acceptance_report() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/mts");
     if !dir.exists() {
-        eprintln!("SKIPPED: Mooneye suite not fetched");
+        common::skipped("Mooneye suite not fetched");
         return;
     }
     let mut names = Vec::new();
@@ -390,6 +393,7 @@ fn run_smoke(name: &str, ew: u32, eh: u32) {
 
 /// Debug aid: DBG_ROM=<path under test-roms> prints the registers at LD B,B and the serial text.
 #[test]
+#[ignore = "a tool, not a test: set DBG_ROM and add --ignored"]
 fn debug_rom() {
     let Ok(name) = std::env::var("DBG_ROM") else { return };
     let mut gb = GameBoy::new(rom(&name).unwrap()).unwrap();
@@ -403,6 +407,7 @@ fn debug_rom() {
 }
 
 #[test]
+#[ignore = "a tool, not a test: set DBG_IO and add --ignored"]
 fn debug_io() {
     if std::env::var("DBG_IO").is_err() { return }
     let gb = GameBoy::new(rom("cpu_instrs.gb").unwrap()).unwrap();
@@ -558,11 +563,12 @@ fn colour_compat_state(gb: &GameBoy) -> (bool, Vec<u8>, Vec<u8>, u8, u8, u8, [u8
 /// `CBOY_AGB_BOOT` name 2304-byte ones. SameBoy's free reimplementations (MIT, built from its
 /// BootROMs folder with rgbds) are what this was run against; they pick from the same tables.
 #[test]
+#[ignore = "needs your own start-up files: CBOY_CGB_BOOT, CBOY_AGB_BOOT"]
 fn a_colour_start_up_file_gives_the_same_colours() {
     let Some(logo) = rom("dmg-acid2.gb").map(|r| r[0x104..0x134].to_vec()) else { return };
     for (var, model) in [("CBOY_CGB_BOOT", Model::Cgb), ("CBOY_AGB_BOOT", Model::Agb)] {
         let Ok(path) = std::env::var(var) else {
-            eprintln!("SKIPPED: set {var} to a Color start-up file to run this");
+            common::skipped(format_args!("set {var} to a Color start-up file to run this"));
             continue;
         };
         let boot = std::fs::read(&path).unwrap();
@@ -617,6 +623,7 @@ fn a_colour_start_up_file_gives_the_same_colours() {
 /// style (`LD B,B` with the Fibonacci registers), and prints a report. A debugging aid; no ROMs
 /// needed for CI.
 #[test]
+#[ignore = "a tool, not a test: set GB_ROM_DIR and add --ignored"]
 fn rom_dir_cgb_report() {
     let Ok(dir) = std::env::var("GB_ROM_DIR") else { return };
     let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok())
@@ -648,7 +655,7 @@ fn rom_dir_cgb_report() {
 fn mooneye_mbc2() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/mts/emulator-only/mbc2");
     let Ok(rd) = std::fs::read_dir(&dir) else {
-        eprintln!("SKIPPED: Mooneye suite not fetched");
+        common::skipped("Mooneye suite not fetched");
         return;
     };
     let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".gb")).collect();
@@ -823,6 +830,7 @@ fn mealybug(name: &str, unit: Unit) -> Option<MealyDiff> {
 /// `res 0,c` into `bit 0,c`: two bytes, eight cycles, no register touched, so every LCDC write
 /// in the line writes the value the register already holds.
 #[test]
+#[ignore = "a tool, not a test: set MEALY_BASE and add --ignored"]
 fn mealy_baseline() {
     let Ok(name) = std::env::var("MEALY_BASE") else { return };
     let find: Vec<u8> = std::env::var("MEALY_FIND").unwrap().split(',').map(|v| u8::from_str_radix(v, 16).unwrap()).collect();
@@ -857,6 +865,7 @@ fn mealy_baseline() {
 /// put the two side by side.
 #[cfg(feature = "trace")]
 #[test]
+#[ignore = "a tool, not a test: set CBOY_ROM and add --ignored"]
 fn trace_landings() {
     let Ok(name) = std::env::var("CBOY_ROM") else { return };
     let cgb = std::env::var("CBOY_CGB").is_ok();
@@ -881,7 +890,7 @@ fn trace_landings() {
 fn mealybug_report() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/mealybug");
     if !dir.exists() {
-        eprintln!("SKIPPED: mealybug not fetched");
+        common::skipped("mealybug not fetched");
         return;
     }
     let mut pass = Vec::new();
@@ -1027,7 +1036,7 @@ fn scx_low_bits_take_effect_on_line_72() {
 fn blargg_sound() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/sound");
     let Ok(rd) = std::fs::read_dir(&dir) else {
-        eprintln!("SKIPPED: Blargg's sound tests not fetched");
+        common::skipped("Blargg's sound tests not fetched");
         return;
     };
     let mut names: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "gb")).collect();
@@ -1101,7 +1110,7 @@ const SAMESUITE_SOUND_REV_B_PASS: &[&str] = &[
 fn samesuite_sound_rev_b() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/samesuite-apu");
     if !dir.is_dir() {
-        eprintln!("SKIPPED: SameSuite not built (run scripts/fetch-test-roms.sh)");
+        common::skipped("SameSuite not built");
         return;
     }
     let mut failed = vec![];
@@ -1129,7 +1138,7 @@ fn samesuite_sound_rev_b() {
 fn samesuite_sound() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/samesuite-apu");
     if !dir.is_dir() {
-        eprintln!("SKIPPED: SameSuite not built (run scripts/fetch-test-roms.sh)");
+        common::skipped("SameSuite not built");
         return;
     }
     let (mut failed, mut also) = (vec![], vec![]);
@@ -1209,7 +1218,7 @@ fn skipping_waiting_loops_changes_nothing() {
 fn gbmicrotest_report() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/gbmicrotest");
     if !dir.exists() {
-        eprintln!("SKIPPED: gbmicrotest not fetched (run scripts/fetch-test-roms.sh)");
+        common::skipped("gbmicrotest not fetched");
         return;
     }
     let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap()
@@ -1529,14 +1538,13 @@ fn screenshot_suites_report() {
         "SCREENSHOT: {} passed, {} failed, {} skipped, of {}",
         pass.len(), fail.len(), skipped.len(), cases.len()
     );
-    // A case whose ROM or reference picture is not in test-roms/ cannot be judged, so it is not
-    // a regression: fetch-test-roms.sh fetches none of these suites (their pictures were
-    // photographed on real hardware), and ios.yml's own note says a missing ROM means those tests
-    // report SKIPPED and the unit tests still run. A pinned case that DID run and did not match
-    // is still an assert, and so is a pinned label that has left the list below.
+    // A pinned case whose ROM or picture is missing was not judged, which is not a pass.
+    let missing: Vec<&&str> = SCREENSHOT_PASSING.iter().filter(|m| skipped.contains(*m)).collect();
+    if !missing.is_empty() {
+        common::skipped(format_args!("no ROM or reference picture for {missing:?}"));
+    }
     for must in SCREENSHOT_PASSING {
         if skipped.iter().any(|s| s == must) {
-            eprintln!("  NOT JUDGED {must}: its ROM or reference picture is not in test-roms/");
             continue;
         }
         assert!(pass.iter().any(|p| p == must), "screenshot regressed: {must}");
@@ -1636,7 +1644,7 @@ fn age_run(name: &str, mode: Shot) -> Result<bool, String> {
 fn age_report() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/age-test-roms");
     if !dir.exists() {
-        eprintln!("SKIPPED: AGE not fetched (run scripts/fetch-test-roms.sh)");
+        common::skipped("AGE not fetched");
         return;
     }
     let mut names: Vec<String> = Vec::new();

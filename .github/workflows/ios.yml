@@ -119,11 +119,10 @@ jobs:
         run: cargo clippy --workspace --features emulator-bridge/native-core
 
       - name: cBoy tests (Game Boy / Color / Advance core)
-        # Its own crate (cores/continuum-gb). The test ROMs are fetched by its script; without
-        # them those tests report SKIPPED and the unit tests still run.
-        run: |
-          cores/continuum-gb/scripts/fetch-test-roms.sh || echo "::warning::test ROM download failed"
-          cargo test --release --manifest-path cores/continuum-gb/Cargo.toml
+        # Its own crate (cores/continuum-gb). The script fetches the test ROMs and runs everything,
+        # SingleStepTests included. A ROM that cannot be downloaded does not stop the build: each
+        # test left out by that is a warning on the run's page.
+        run: cores/continuum-gb/scripts/test-all.sh --allow-skips
 
       - name: Wrapper harness
         run: |

@@ -4,6 +4,8 @@
 //! app carries a two-phone session. One serves, the other searches, finds it and connects, and
 //! then the demo counts up on both, which it only does while data crosses both ways.
 
+mod common;
+
 use std::path::PathBuf;
 
 use continuum_gb::gba::sio::Cable;
@@ -19,7 +21,7 @@ fn rom() -> Option<Vec<u8>> {
     match std::fs::read(&p) {
         Ok(r) => Some(r),
         Err(_) => {
-            eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", p.display());
+            common::skipped(format_args!("{} not found", p.display()));
             None
         }
     }

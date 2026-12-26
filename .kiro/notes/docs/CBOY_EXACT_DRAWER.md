@@ -72,7 +72,7 @@ register-write dots below.
   first differing pixel on it, and the colour drawn against the colour expected.
 - `MEALY_DETAIL=<name fragment>` adds, for the pictures whose name contains that fragment, every
   one of the 144 lines as three rows of shade digits: drawn, expected, and a marker row.
-- `MEALY_BASE=<name> MEALY_FIND=<bytes> MEALY_WITH=<bytes>` (the `mealy_baseline` test) runs one
+- `MEALY_BASE=<name> MEALY_FIND=<bytes> MEALY_WITH=<bytes>` (the `mealy_baseline` test, with `--ignored`) runs one
   ROM with its mid-line write **neutralised by a patch of the same length and cycle count**, and
   prints the same digit rows. That is the picture the line would have drawn with its timing
   untouched, and it is what makes a reference picture readable: where the reference has colour 0

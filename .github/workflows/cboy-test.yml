@@ -42,7 +42,7 @@ jobs:
         run: cargo --version
 
       - name: Test ROMs
-        run: ./scripts/fetch-test-roms.sh
+        run: ./scripts/fetch-test-roms.sh || echo "::warning::some test ROMs could not be downloaded"
 
       - name: Build the mGBA suite
         run: ./scripts/mgba-suite-build/build.sh
@@ -53,15 +53,16 @@ jobs:
         run: grep -E ' (suites|nSuites|timedOut)$' scripts/mgba-suite-build/build/suite.map || true
 
       - name: cargo test --release
+        env:
+          CBOY_ALLOW_SKIPS: "1"
         run: |
           set -o pipefail
           status=0
           cargo test --release 2>&1 | tee cargo-test.log || status=$?
-          # A fresh checkout skips whole suites (their ROMs are not fetched), so the test that
-          # stops the run is often not the last thing printed. Repeating every binary's result
+          # The test that stops the run is often not the last thing printed. Repeating every binary's result
           # line and the names under `failures:` at the end puts them beyond truncation.
           echo '--- results ---'
-          grep -E '^test result:|^failures:$|^    [a-z_0-9]+$|^error' cargo-test.log || true
+          grep -E '^SKIPPED|^test result:|^failures:$|^    [a-z_0-9]+$|^error' cargo-test.log || true
           exit $status
 
       - name: mGBA suite scores and FAIL lines

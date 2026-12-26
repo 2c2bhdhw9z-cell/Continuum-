@@ -4,7 +4,7 @@
 # app ships (scripts/build-core.sh, mgba IOS_PIN), around a fake memory. Scratch only: mGBA's
 # source and the binary stay in /projects/sandbox/.scratch/mgba-cheats, never in the repository.
 # Then: MGBA_CHEAT_HARNESS=/projects/sandbox/.scratch/mgba-cheats/harness \
-#   cargo test --release --manifest-path cores/continuum-gb/Cargo.toml --test gba_cheats_mgba
+#   cargo test --release --manifest-path cores/continuum-gb/Cargo.toml --test gba_cheats_mgba -- --ignored
 set -euo pipefail
 PIN=7a12d6d4b9acb14c0ae62c9166b6a2f3d08007f6
 OUT=/projects/sandbox/.scratch/mgba-cheats

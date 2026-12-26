@@ -2,6 +2,8 @@
 //! A test ROM ends in an endless `B .` with r12 = 0 when every test passed, or the number of the
 //! first failed one.
 
+mod common;
+
 use std::path::PathBuf;
 
 use continuum_gb::gba::Gba;
@@ -10,7 +12,7 @@ fn rom(name: &str) -> Option<Vec<u8>> {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/jsmolka").join(name);
     let r = std::fs::read(&p).ok();
     if r.is_none() {
-        eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", p.display());
+        common::skipped(format_args!("{} not found", p.display()));
     }
     r
 }
@@ -98,6 +100,7 @@ fn jsmolka_bios() {
 
 /// Writes the screen of $GBA_ROM after 60 frames to $GBA_PNG (a debugging aid).
 #[test]
+#[ignore = "a tool, not a test: set GBA_ROM and GBA_PNG and add --ignored"]
 fn gba_dump_screen() {
     let (Ok(name), Ok(path)) = (std::env::var("GBA_ROM"), std::env::var("GBA_PNG")) else { return };
     let Some(data) = rom(&name) else { return };
@@ -549,7 +552,7 @@ const ALYOSHA_PASS: &[&str] = &[
 fn alyosha_timing_tests() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/alyosha");
     if !root.is_dir() {
-        eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", root.display());
+        common::skipped(format_args!("{} not found", root.display()));
         return;
     }
     let mut all = vec![];
@@ -600,7 +603,7 @@ fn alyosha_timing_tests() {
 fn fuzzarm_tests() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/fuzzarm");
     if !root.is_dir() {
-        eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", root.display());
+        common::skipped(format_args!("{} not found", root.display()));
         return;
     }
     let mut names: Vec<String> = std::fs::read_dir(&root).unwrap()
@@ -653,7 +656,7 @@ fn ags_aging_tests() {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("test-roms/ags-aging/AGBEEG_AGING_CARTRIDGE.gba");
     let Some(data) = std::fs::read(&p).ok() else {
-        eprintln!("SKIPPED: {} not found (run scripts/fetch-test-roms.sh)", p.display());
+        common::skipped(format_args!("{} not found", p.display()));
         return;
     };
     let mut gba = Gba::new(data);
@@ -713,6 +716,7 @@ const AGS_AGING_PASS: &[&str] = &[
 /// [$GBA_LO, $GBA_HI), with the cycles it took (a debugging aid; with `--features gba_trace`
 /// every bus access too).
 #[test]
+#[ignore = "a tool, not a test: set GBA_TRACE and add --ignored"]
 fn gba_trace() {
     let Ok(name) = std::env::var("GBA_TRACE") else { return };
     let hex = |k: &str, d: u32| std::env::var(k).ok().and_then(|v| u32::from_str_radix(&v, 16).ok()).unwrap_or(d);
@@ -795,7 +799,7 @@ fn hw_run(name: &str) -> Option<Vec<String>> {
 fn hw_test_report() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms/hw-test");
     if !root.is_dir() {
-        eprintln!("SKIPPED: hw-test not fetched (run scripts/fetch-test-roms.sh)");
+        common::skipped("hw-test not fetched");
         return;
     }
     let mut all = vec![];

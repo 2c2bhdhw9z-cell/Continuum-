@@ -7,6 +7,8 @@
 //! The suite is measured, folder by folder, against the counts in `FLOOR`: a folder may only ever
 //! pass more. `GAMBATTE=<part of a name>[,<another>]` runs just those and prints each one that is wrong.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -288,7 +290,7 @@ fn gambatte_report() {
     let only = std::env::var("GAMBATTE").ok();
     let mut all = cases(&dir);
     if all.is_empty() {
-        eprintln!("SKIPPED: Gambatte's tests not fetched (run scripts/fetch-test-roms.sh)");
+        common::skipped("Gambatte's tests not fetched");
         return;
     }
     if let Some(o) = &only {

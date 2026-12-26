@@ -10,7 +10,10 @@
 //!   busy workload — the AGE speed-switch ROMs are short tests that finish and idle —
 //!   so the flag measures the emulator's 2x CPU-clock cost on a real CGB picture).
 //! - GBA jsmolka hello.gba (target <= 2.0 ms/frame).
-//! - GBA heavy.gba (Mode 2 affine BG2+BG3, alpha blend, 128 sprites; target <= 2.0).
+//! - GBA heavy.gba (Mode 2 affine BG2+BG3, alpha blend, 128 sprites; target <= 2.0). Our own
+//!   program: tests/data has it built by scripts/p8-bench-build/build.sh, with the logo blanked.
+
+mod common;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -33,7 +36,7 @@ fn rom(name: &str) -> Option<Vec<u8>> {
     match std::fs::read(&p) {
         Ok(b) => Some(b),
         Err(_) => {
-            eprintln!("SKIPPED: {} not found", p.display());
+            common::skipped(format_args!("{} not found", p.display()));
             None
         }
     }
@@ -107,7 +110,7 @@ fn bench_gba_hello() {
 #[test]
 fn bench_gba_heavy() {
     let _guard = BENCH_LOCK.lock().unwrap();
-    let Some(data) = rom("scripts/p8-bench-build/build/heavy.gba") else { return };
+    let Some(data) = rom("tests/data/heavy.gba") else { return };
     let mut gba = Gba::new(data);
     for _ in 0..WARMUP {
         gba.run_frame();

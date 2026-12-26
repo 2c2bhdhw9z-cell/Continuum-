@@ -1,6 +1,6 @@
 //! Opt-in: runs Pokemon games built locally from pret's disassemblies (never committed). Set
 //! PRET_DIR to a folder holding pokeyellow.gbc, pokered.gbc, pokeblue.gbc, pokecrystal.gbc,
-//! pokegold.gbc (any subset). Without it the tests do nothing.
+//! pokegold.gbc (any subset), and add `-- --ignored`.
 
 use continuum_gb::gb::{GameBoy, Model};
 
@@ -46,6 +46,7 @@ fn buttons_at(f: u32) -> u8 {
 /// Debug aid: PRET_GAME=pokeyellow.gbc PRET_FRAMES=1500 PRET_OUT=/tmp/y dumps a PNG every 50
 /// frames and prints the core's event log and a PC trace when it stops taking VBlanks.
 #[test]
+#[ignore = "a tool, not a test: set PRET_GAME and PRET_OUT and add --ignored"]
 fn pret_debug_run() {
     let (Ok(game), Ok(out)) = (std::env::var("PRET_GAME"), std::env::var("PRET_OUT")) else { return };
     let frames: u32 = std::env::var("PRET_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(1500);
@@ -212,6 +213,7 @@ fn run_script(gb: &mut GameBoy, frames: u32, script: &[(u32, u32, u8, u32)]) -> 
 /// overworld, not a blank or frozen screen: some frame in the last 3000 uses at least four
 /// colours. The end pictures were checked by eye (player's room in every game). Writes the last frame to PRET_OUT when set.
 #[test]
+#[ignore = "needs games built by scripts/build-pret-roms.sh, in PRET_DIR"]
 fn pret_games_reach_the_overworld() {
     // (file, frames, script: from, to, buttons, every)
     let games: &[(&str, u32, &[(u32, u32, u8, u32)])] = &[
@@ -235,4 +237,5 @@ fn pret_games_reach_the_overworld() {
         assert!(colours >= 4, "{file}: only {colours} colours late in the run");
     }
     eprintln!("{ran} pret games run");
+    assert!(ran > 0, "no games in PRET_DIR");
 }

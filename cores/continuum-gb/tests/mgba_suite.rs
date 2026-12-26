@@ -9,6 +9,8 @@
 //!
 //! `MGBA_SUITE=<part of a name>` runs some of it and prints every failing line.
 
+mod common;
+
 use continuum_gb::gba::Gba;
 use std::path::PathBuf;
 
@@ -112,7 +114,7 @@ fn run_part(rom: &[u8], i: usize) -> (u32, u32, Vec<String>) {
 #[test]
 fn mgba_suite() {
     let Some(rom) = rom() else {
-        eprintln!("SKIPPED: test-roms/mgba-suite-rom/suite.gba not found (run scripts/fetch-test-roms.sh)");
+        common::skipped("test-roms/mgba-suite-rom/suite.gba not found");
         return;
     };
     let only = std::env::var("MGBA_SUITE").ok();
@@ -182,7 +184,7 @@ fn picture_differs(rom: &[u8], i: usize) -> usize {
 #[test]
 fn mgba_suite_pictures() {
     let Some(rom) = rom() else {
-        eprintln!("SKIPPED: test-roms/mgba-suite-rom/suite.gba not found (run scripts/fetch-test-roms.sh)");
+        common::skipped("test-roms/mgba-suite-rom/suite.gba not found");
         return;
     };
     let mut worse = Vec::new();

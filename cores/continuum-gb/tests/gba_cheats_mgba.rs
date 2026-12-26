@@ -8,7 +8,8 @@
 //! never committed; see .kiro/notes/docs/CBOY_CHEATS.md), and checks that both find the same
 //! hook, patch the same ROM bytes and write the same bytes when the program runs twice over the
 //! same memory. Lists that meet a case cBoy reads differently on purpose (the top of
-//! src/gba/cheats.rs lists them) are counted and left out. Without the variable it does nothing.
+//! src/gba/cheats.rs lists them) are counted and left out. It is ignored
+//! unless asked for: `cargo test --release --test gba_cheats_mgba -- --ignored`.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -221,11 +222,9 @@ fn theirs(line: &str) -> String {
 }
 
 #[test]
+#[ignore = "needs MGBA_CHEAT_HARNESS: .kiro/notes/wip/tools/mgba-cheats/build.sh"]
 fn every_kind_of_code_reads_and_runs_as_on_mgba() {
-    let Ok(harness) = std::env::var("MGBA_CHEAT_HARNESS") else {
-        eprintln!("MGBA_CHEAT_HARNESS not set: skipped");
-        return;
-    };
+    let harness = std::env::var("MGBA_CHEAT_HARNESS").expect("MGBA_CHEAT_HARNESS names the program build.sh made");
     let mut r = Rng(0x00C0_FFEE_1234_5678);
     // A random line can ask for millions of writes in a run (a fill's count is up to 24 bits).
     // Lists like that are left out: real ones fill tens of bytes, and they'd take minutes each.

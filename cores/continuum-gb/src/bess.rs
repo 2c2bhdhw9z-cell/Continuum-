@@ -99,7 +99,7 @@ pub fn find_bess(data: &[u8]) -> Option<BessInfo> {
 /// footer) to a native cBoy state in `out`.
 pub fn append_bess(out: &mut Vec<u8>, gb: &GameBoy) {
     // The raw buffers, in the order the CORE block lists them. Offsets are absolute.
-    let mut off = |out: &mut Vec<u8>, bytes: &[u8]| -> (u32, u32) {
+    let off = |out: &mut Vec<u8>, bytes: &[u8]| -> (u32, u32) {
         if bytes.is_empty() {
             return (0, 0);
         }

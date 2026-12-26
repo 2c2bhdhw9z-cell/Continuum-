@@ -1,6 +1,8 @@
 //! Every cBoy core option driven through the real libretro entry points, the way a frontend
 //! does: options are answered by a mock environment and their effect checked on the output.
 
+mod common;
+
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
@@ -172,7 +174,11 @@ unsafe extern "C" fn input(p: u32, dev: u32, _i: u32, id: u32) -> i16 {
 }
 
 fn rom(name: &str) -> Option<Vec<u8>> {
-    std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms").join(name)).ok()
+    let r = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("test-roms").join(name)).ok();
+    if r.is_none() {
+        common::skipped(format_args!("test-roms/{name} not found"));
+    }
+    r
 }
 
 /// Loads `name` with `opts`, runs `n` frames, returns the output.
@@ -226,7 +232,6 @@ fn last(o: &Out) -> &(bool, u32, u32, Vec<u32>) {
 fn every_option_through_the_libretro_api() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     if rom("dmg-acid2.gb").is_none() || rom("jsmolka/arm/arm.gba").is_none() {
-        eprintln!("SKIPPED: test ROMs missing");
         return;
     }
     let dmg = "dmg-acid2.gb";
@@ -274,8 +279,6 @@ fn every_option_through_the_libretro_api() {
         let standard = run(scx, &[("cboy_renderer", "standard")], 30, None);
         let exact = run(scx, &[], 30, None);
         assert_ne!(last(&standard).3, last(&exact).3, "the drawers must differ on a mid-line SCX change");
-    } else {
-        eprintln!("SKIPPED: {scx} not found (run scripts/fetch-test-roms.sh)");
     }
     // Tone stages.
     for (k, v) in [("cboy_color_temp", "warm"), ("cboy_color_temp", "cool"), ("cboy_contrast", "reduce"), ("cboy_dark_filter", "20")] {
@@ -430,7 +433,6 @@ fn png_xrgb(bytes: &[u8]) -> Vec<u32> {
 fn black_and_white_games_in_a_colours_colours() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let (Some(_), Some(reference)) = (rom("dmg-acid2.gb"), rom("dmg-acid2-reference-cgb.png")) else {
-        eprintln!("SKIPPED: test ROMs missing");
         return;
     };
     let dmg = "dmg-acid2.gb";
@@ -671,7 +673,6 @@ fn every_option_value_survives_mid_game_change_and_states() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let games = ["dmg-acid2.gb", "cgb-acid2.gbc", "jsmolka/arm/arm.gba"];
     if games.iter().any(|g| rom(g).is_none()) {
-        eprintln!("SKIPPED: test ROMs missing");
         return;
     }
     for game in games {
