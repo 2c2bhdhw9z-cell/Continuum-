@@ -20,9 +20,11 @@
 //! of the seam: `audio_sample(l, r)` → [`AudioSink::submit_i16`] with a 2-sample
 //! slice, and `audio_sample_batch(data, frames)` → the same call with the batch.
 
+mod rate;
 mod resample;
 mod ring;
 
+pub use rate::RateControl;
 pub use resample::Resampler;
 pub use ring::{AudioRing, CHANNELS};
 
@@ -101,6 +103,11 @@ pub trait AudioSink: crate::MaybeSend {
     ///
     /// Default is a no-op so a sink without a resampler (the null sink) ignores it.
     fn set_source_rate(&mut self, _source_rate: u32) {}
+
+    /// Makes what is submitted from here on this fraction longer (see [`RateControl`]).
+    ///
+    /// Default is a no-op, for the same reason.
+    fn set_stretch(&mut self, _stretch: f64) {}
 }
 
 /// Scratch size for `i16` → `f32` conversion. Stack-resident, so conversion of an
@@ -236,6 +243,10 @@ impl AudioSink for RingAudioSink {
         // samples arriving from here on changes. Dropping the backlog on every speed
         // change would turn holding a fast-forward button into a stutter.
         self.resampler.set_source_rate(source_rate);
+    }
+
+    fn set_stretch(&mut self, stretch: f64) {
+        self.resampler.set_stretch(stretch);
     }
 }
 

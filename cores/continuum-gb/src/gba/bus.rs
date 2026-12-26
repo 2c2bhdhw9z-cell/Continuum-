@@ -299,14 +299,10 @@ pub struct Bus {
     /// Output only: it reads the engine's state out of the machine's memory every frame.
     #[serde(skip)]
     pub mp2k: super::mp2k::Mp2k,
+    /// The two channels' samples on their way out at the output rate. Saved after the layout
+    /// above (see `Gba::save_state`).
     #[serde(skip)]
-    fifo_from: [i32; 2],
-    #[serde(skip)]
-    fifo_to: [i32; 2],
-    #[serde(skip)]
-    fifo_period: [u32; 2],
-    #[serde(skip)]
-    fifo_age: [u32; 2],
+    pub(super) fifo_out: super::fifo_filter::FifoFilter,
     /// Answer the Game Boy Player handshake and take its rumble bit (core option).
     #[serde(skip)]
     pub gbp: bool,
@@ -516,10 +512,7 @@ impl Bus {
             fifo_vol: [100; 2],
             fifo_smooth: false,
             mp2k,
-            fifo_from: [0; 2],
-            fifo_to: [0; 2],
-            fifo_period: [1; 2],
-            fifo_age: [0; 2],
+            fifo_out: Default::default(),
             gbp: false,
             vba_compat: true,
             ci_log: Vec::new(),
@@ -694,6 +687,11 @@ impl Bus {
     ) -> (super::sio::Sio, (bool, u64, bool), (u8, [Option<(u32, bool)>; 4]), Option<u32>) {
         let pend = self.dma.each_ref().map(|d| d.pending_channel);
         (self.sio.clone(), (self.irq_pending, self.irq_at, self.irq_committed), (self.dma_wait, pend), self.halt_return)
+    }
+
+    /// For a state with nothing of the sound filter in it.
+    pub(super) fn hold_fifo_levels(&mut self) {
+        self.fifo_out.hold([self.fifo[0].current, self.fifo[1].current]);
     }
 
     pub fn set_cycle_state(
@@ -2046,7 +2044,7 @@ impl Bus {
         self.mp2k = m;
     }
 
-    fn timer_overflow_sound(&mut self, timer: usize) {
+    fn timer_overflow_sound(&mut self, timer: usize, at: u64) {
         let cnth = self.io16(0x82);
         for n in 0..2 {
             let sel = (cnth >> (10 + n * 4)) & 1;
@@ -2057,11 +2055,7 @@ impl Bus {
             if !f.data.is_empty() {
                 let sample = f.data.remove(0);
                 f.current = sample;
-                let arrived = i32::from(sample);
-                self.fifo_from[n] = self.fifo_to[n];
-                self.fifo_to[n] = arrived;
-                self.fifo_period[n] = self.fifo_age[n].max(1);
-                self.fifo_age[n] = 0;
+                self.fifo_out.step(n, at, sample, self.apu.out_hz, self.fifo_smooth);
             }
             // The refill is asked for once the queue is down to fourteen units, and the copy
             // starts three cycles after that (GBAHawk, GBA_System.cpp), which is what the timing
@@ -2104,6 +2098,7 @@ impl Bus {
             if hq {
                 self.mp2k.step();
             }
+            let fifo = self.fifo_out.next();
             let mut l = i32::from(self.apu.samples[i]) >> psg_shift;
             let mut r = i32::from(self.apu.samples[i + 1]) >> psg_shift;
             for n in 0..2 {
@@ -2118,15 +2113,7 @@ impl Bus {
                     if cnth & (0x200 << (n * 4)) != 0 { l += v }
                     continue;
                 }
-                let mut v = if self.fifo_smooth {
-                    let span = self.fifo_period[n].max(1) as i32;
-                    let along = (self.fifo_age[n] as i32).min(span);
-                    let blended = self.fifo_from[n] + (self.fifo_to[n] - self.fifo_from[n]) * along / span;
-                    self.fifo_age[n] = self.fifo_age[n].saturating_add(1);
-                    blended * if full { 128 } else { 64 }
-                } else {
-                    i32::from(self.fifo[n].current) * if full { 128 } else { 64 }
-                };
+                let mut v = if full { fifo[n] / 2 } else { fifo[n] / 4 };
                 v = v * i32::from(self.fifo_vol[n]) / 100;
                 if cnth & (0x100 << (n * 4)) != 0 { r += v }
                 if cnth & (0x200 << (n * 4)) != 0 { l += v }
@@ -2259,7 +2246,7 @@ impl Bus {
             self.request_irq(IRQ_TIMER0 << i);
         }
         if i < 2 {
-            self.timer_overflow_sound(i);
+            self.timer_overflow_sound(i, at);
         }
         if i < 3 && self.timers[i + 1].ctrl & 0x84 == 0x84 {
             if self.timers[i + 1].counter == 0xFFFF {

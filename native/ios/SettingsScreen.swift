@@ -892,6 +892,18 @@ struct SettingsScreen: View {
             }
 
             SettingsNote("This works on top of your phone's own volume.")
+
+            Toggle(isOn: $emulation.steadySound) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Steady sound")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(ShellPalette.text)
+                    Text("Stops crackles when a game has a heavy moment, by changing its speed too little to hear.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(ShellPalette.secondaryText)
+                }
+            }
+            .tint(ShellPalette.accent)
         }
     }
 

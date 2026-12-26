@@ -468,6 +468,14 @@ final class AudioOutput {
         guard isRunning else { return }
         ring.publish()
         noteSecond()
+        // Before the drain, because this is the depth the device has been left with: the engine
+        // stretches the sound by up to 2% to bring it back to what playback started with. Not
+        // before anything has been played: the queue is still filling then, not running dry.
+        if ring.renderedFrames > 0 {
+            engine.noteAudioQueue(
+                queuedFrames: UInt32(ring.bufferedFrames),
+                targetFrames: UInt32(sampleRate * Self.primeSeconds))
+        }
 
         let room = min(ring.freeFrames, Self.maxDrainFrames)
         guard room > 0 else { return }
@@ -517,7 +525,8 @@ final class AudioOutput {
         let line = "sound out: \(ring.renderedFrames - noteBase.rendered) frames played at \(rateText) Hz, "
             + "\(ring.underruns - noteBase.underruns) gaps (\(ring.silenceFrames - noteBase.silence) silent frames), "
             + "\(ring.droppedFrames - noteBase.dropped) dropped, \(ring.bufferedFrames) buffered, "
-            + "\(ticks - noteBase.ticks) ticks"
+            + "\(ticks - noteBase.ticks) ticks, "
+            + String(format: "stretched %+.2f%%", engine.audioStretchPercent())
         noteAt = now
         noteBase = (ring.underruns, ring.silenceFrames, ring.droppedFrames, ring.renderedFrames, ticks)
         telemetryNote(line: line)

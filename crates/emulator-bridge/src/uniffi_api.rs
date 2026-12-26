@@ -1084,6 +1084,23 @@ impl ContinuumEngine {
         out
     }
 
+    /// Tells the engine how many frames the device has still to play and how many it should have,
+    /// so the sound can be stretched a hair to keep it there: no crackle when a frame comes late,
+    /// no delay building up. Called once per tick, just before [`ContinuumEngine::drain_audio`].
+    pub fn note_audio_queue(&self, queued_frames: u32, target_frames: u32) {
+        self.lock().note_audio_queue(queued_frames, target_frames);
+    }
+
+    /// How much the sound is being stretched right now, in percent. For the sound log.
+    pub fn audio_stretch_percent(&self) -> f64 {
+        self.lock().audio_stretch() * 100.0
+    }
+
+    /// The player's switch for that. On unless switched off, and remembered across launches.
+    pub fn set_steady_sound(&self, on: bool) {
+        self.lock().set_steady_sound(on);
+    }
+
     /// Everything the ring knows about itself. See [`AudioStatsSnapshot`].
     pub fn audio_stats(&self) -> AudioStatsSnapshot {
         let guard = self.lock();

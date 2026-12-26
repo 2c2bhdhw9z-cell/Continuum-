@@ -14,7 +14,7 @@
 //! audio submission and the GPU present in that order, and nothing here spawns a
 //! thread, a worker or a timer.
 
-use crate::audio::{AudioSink, AudioSpec, AudioStats, NullAudioSink, RingAudioSink, CHANNELS};
+use crate::audio::{AudioSink, AudioSpec, AudioStats, NullAudioSink, RateControl, RingAudioSink, CHANNELS};
 use crate::cheats::poke::Poke;
 use crate::cheats::search::{RamSearch, SearchFilter, SearchHit, SearchWidth};
 use crate::battery_layout::{self, BatteryLayout};
@@ -210,6 +210,11 @@ pub struct EmulatorBridge {
     /// fast-forward ratio is always computed from the native rate rather than compounded
     /// off the last adjusted one.
     native_audio_rate: u32,
+    /// Keeps the device's queue at one depth by stretching the sound slightly. See
+    /// [`EmulatorBridge::note_audio_queue`].
+    rate_control: RateControl,
+    /// The player's switch for it.
+    steady_sound: bool,
     /// Wanted output gain in `0.0..=1.0`.
     volume: f32,
     /// The gain actually applied to the last sample of the previous drain. Ramping from
@@ -272,6 +277,8 @@ impl EmulatorBridge {
             scale_mode: ScaleMode::AspectFit,
             filter: ScaleFilter::Nearest,
             native_audio_rate: 0,
+            rate_control: RateControl::default(),
+            steady_sound: true,
             volume: 1.0,
             gain: 1.0,
             rewind: RewindBuffer::new(),
@@ -446,6 +453,10 @@ impl EmulatorBridge {
         // start at 1x with the wrong filter and then visibly correct itself.
         self.pacer.set_speed(self.speed);
         self.apply_audio_speed();
+        self.rate_control.reset();
+        if self.steady_sound {
+            self.sink.set_stretch(0.0);
+        }
         // A DS or a 3DS has two screens in its one framebuffer. Read from what the core says it
         // runs rather than from its id, so a second DS core needs nothing here.
         self.dual_geometry = descriptor
@@ -612,7 +623,7 @@ impl EmulatorBridge {
                 // the pause menu. Everything else ignores this.
                 session.core.set_paused(true);
                 // Drop buffered audio: on resume it would play a stale burst.
-                self.sink.flush();
+                self.drop_queued_sound();
             }
         }
     }
@@ -637,7 +648,7 @@ impl EmulatorBridge {
         // whereas a user who resets and silently loses their cheats has no way to tell
         // that is what happened.
         Self::push_cheats(session)?;
-        self.sink.flush();
+        self.drop_queued_sound();
         self.gamepads.release_all();
         self.achievements_reset();
         crate::input::rumble::RUMBLE.clear();
@@ -1187,7 +1198,56 @@ impl EmulatorBridge {
     /// the reported latency a lie. `load_state` already does this for the same reason, one
     /// timeline over instead of one device over.
     pub fn flush_audio(&mut self) {
+        self.drop_queued_sound();
+    }
+
+    /// Empties the ring, and with it what the queue control had learnt: the host's own queue is
+    /// refilled from nothing after any of the jumps this is called for.
+    fn drop_queued_sound(&mut self) {
         self.sink.flush();
+        self.rate_control.reset();
+        if self.steady_sound {
+            self.sink.set_stretch(0.0);
+        }
+    }
+
+    /// Tells the engine how much sound the device still has to play, once per tick and before
+    /// the drain, so the next frames can be made a hair longer or shorter to keep it at `target`
+    /// frames. See [`RateControl`].
+    ///
+    /// The ring on this side is emptied every tick, so its own depth says nothing: the queue that
+    /// runs dry is the host's.
+    pub fn note_audio_queue(&mut self, queued: u32, target: u32) {
+        if !self.steady_sound {
+            return;
+        }
+        if self.muted || self.session.as_ref().is_none_or(|s| s.paused) {
+            if self.rate_control.stretch() != 0.0 {
+                self.sink.set_stretch(0.0);
+            }
+            self.rate_control.reset();
+            return;
+        }
+        let stretch = self.rate_control.update(f64::from(queued), f64::from(target));
+        self.sink.set_stretch(stretch);
+    }
+
+    /// How much longer than the game made it the sound is being played, as a fraction.
+    pub fn audio_stretch(&self) -> f64 {
+        self.rate_control.stretch()
+    }
+
+    /// The player's switch for [`EmulatorBridge::note_audio_queue`]. On unless switched off.
+    pub fn set_steady_sound(&mut self, on: bool) {
+        if on != self.steady_sound {
+            self.steady_sound = on;
+            self.rate_control.reset();
+            self.sink.set_stretch(0.0);
+        }
+    }
+
+    pub fn is_steady_sound(&self) -> bool {
+        self.steady_sound
     }
 
     pub fn set_muted(&mut self, muted: bool) {
@@ -1195,7 +1255,7 @@ impl EmulatorBridge {
             self.muted = muted;
             if muted {
                 // Drop the backlog, otherwise unmuting replays stale audio.
-                self.sink.flush();
+                self.drop_queued_sound();
             }
         }
     }
@@ -1534,7 +1594,7 @@ impl EmulatorBridge {
         // re-pushed for the restored timeline.
         Self::push_cheats(session)?;
         // The audio backlog belongs to the abandoned timeline.
-        self.sink.flush();
+        self.drop_queued_sound();
         // Achievement progress was measured on that timeline too.
         self.achievements_reset();
         // So does the rewind tape. Every snapshot on it describes a future that no longer
@@ -1583,6 +1643,7 @@ impl EmulatorBridge {
             sink,
             pacer,
             gamepads,
+            rate_control,
             ..
         } = self;
         let session = session
@@ -1596,6 +1657,7 @@ impl EmulatorBridge {
             Self::apply_pokes(session);
             session.core.drain_audio(sink.as_mut());
             sink.flush();
+            rate_control.reset();
             gamepads.end_mouse_frame();
         }
 
@@ -1699,7 +1761,7 @@ impl EmulatorBridge {
         self.rewind.recycle(snapshot);
         outcome?;
 
-        self.sink.flush();
+        self.drop_queued_sound();
         self.achievements_reset();
         // The next snapshot is a full interval away from the point just restored, not from
         // wherever the counter happened to be when the button was pressed.
@@ -3782,5 +3844,42 @@ mod tests {
         let mut buf = [0.0; 16];
         assert_eq!(bridge.drain_audio(&mut buf), 0);
         assert!(bridge.is_muted());
+    }
+
+    /// The device's queue is where the sound runs dry, so the engine makes more of it when that
+    /// is short, less when it is long, and leaves it alone with the player's switch off, while
+    /// muted or paused.
+    #[test]
+    fn a_short_queue_gets_more_sound_and_a_long_one_less() {
+        let made = |queued: u32, on: bool| {
+            let mut bridge = running_diagnostic();
+            bridge.sink = Box::new(RingAudioSink::new(48_000, 48_000, 60.0, AUDIO_LATENCY_FRAMES));
+            bridge.set_steady_sound(on);
+            let mut buf = vec![0.0; 8192];
+            bridge.note_audio_queue(1600, 1600);
+            let mut total = 0;
+            for i in 0..600 {
+                bridge.note_audio_queue(queued, 1600);
+                bridge.tick(f64::from(i) * 1000.0 / 60.0).unwrap();
+                total += bridge.drain_audio(&mut buf);
+            }
+            total as f64
+        };
+        let plain = made(1600, false);
+        assert!(plain > 0.0);
+        assert_eq!(made(100, false), plain, "switched off");
+        assert!((made(1600, true) / plain - 1.0).abs() < 0.0005);
+        let short = made(100, true) / plain;
+        assert!((1.015..1.021).contains(&short), "{short}");
+        let long = made(5000, true) / plain;
+        assert!((0.979..0.985).contains(&long), "{long}");
+
+        let mut bridge = running_diagnostic();
+        bridge.note_audio_queue(1600, 1600);
+        bridge.note_audio_queue(0, 1600);
+        assert!(bridge.audio_stretch() > 0.0);
+        bridge.set_muted(true);
+        bridge.note_audio_queue(0, 1600);
+        assert_eq!(bridge.audio_stretch(), 0.0);
     }
 }

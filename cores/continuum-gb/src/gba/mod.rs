@@ -7,6 +7,7 @@ pub mod cheats;
 pub mod cpu;
 pub mod mp2k;
 pub mod ppu;
+pub mod fifo_filter;
 pub mod gpio;
 pub mod save;
 pub mod rfu;
@@ -191,6 +192,8 @@ impl Gba {
         // (both last a handful of cycles, but a state saved in the middle of one has to carry
         // on the same).
         out.extend(bincode::serialize(&self.bus.cycle_state()).unwrap_or_default());
+        // Last, the recorded sound on its way out.
+        out.extend(bincode::serialize(&self.bus.fifo_out).unwrap_or_default());
         out
     }
 
@@ -221,6 +224,7 @@ impl Gba {
     fn load_current(&mut self, data: &[u8]) -> Result<(), String> {
         let mut next: Gba = crate::state_decode(&data[8..])?;
         let used = 8 + bincode::serialized_size(&next).map_err(|e| e.to_string())? as usize;
+        next.bus.hold_fifo_levels();
         match data.get(used..).filter(|rest| !rest.is_empty()) {
             Some(rest) => {
                 let (pipe, tm, chip): (cpu::CpuPipe, bus::BusTiming, crate::apu::Chip) = crate::state_decode(rest)?;
@@ -234,7 +238,11 @@ impl Gba {
                     .unwrap_or(rest.len());
                 if let Some(tail) = rest.get(used_here..).filter(|t| !t.is_empty()) {
                     if let Ok(c) = crate::state_decode(tail) {
+                        let used = bincode::serialized_size(&c).map_or(tail.len(), |n| n as usize);
                         next.bus.set_cycle_state(c);
+                        if let Some(Ok(f)) = tail.get(used..).filter(|t| !t.is_empty()).map(crate::state_decode) {
+                            next.bus.fifo_out = f;
+                        }
                     }
                 }
             }
@@ -302,7 +310,14 @@ fn looks_like_current_layout(data: &[u8]) -> bool {
     else {
         return false;
     };
-    bincode::serialized_size(&c).map(|n| n as usize).unwrap_or(usize::MAX) == tail.len()
+    let Ok(used) = bincode::serialized_size(&c).map(|n| n as usize) else { return false };
+    match tail.get(used..) {
+        Some([]) => true,
+        // The recorded sound on its way out, in states made since.
+        Some(rest) => crate::state_decode::<fifo_filter::FifoFilter>(rest)
+            .is_ok_and(|f| bincode::serialized_size(&f).is_ok_and(|n| n as usize == rest.len())),
+        None => false,
+    }
 }
 
 /// Loading a CGBASTA2 state: the layout before P2 added the resampler state to the sound

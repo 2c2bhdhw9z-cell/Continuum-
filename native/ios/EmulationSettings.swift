@@ -232,6 +232,16 @@ final class EmulationSettings: ObservableObject {
         }
     }
 
+    /// Lets the engine play the sound up to 2% slower or faster to keep it from running dry when a
+    /// game has a heavy moment, or from falling behind. See `AudioOutput.pump`.
+    @Published var steadySound: Bool = true {
+        didSet {
+            guard oldValue != steadySound else { return }
+            UserDefaults.standard.set(steadySound, forKey: Self.steadySoundKey)
+            engine.setSteadySound(on: steadySound)
+        }
+    }
+
     @Published var rewindBudget: RewindBudget = .off {
         didSet {
             guard oldValue != rewindBudget else { return }
@@ -259,6 +269,7 @@ final class EmulationSettings: ObservableObject {
     private static let fastForwardKey = "continuum.speed.fastForward.v1"
     private static let volumeKey = "continuum.audio.volume.v1"
     private static let mutedKey = "continuum.audio.muted.v1"
+    private static let steadySoundKey = "continuum.audio.steady.v1"
     private static let rewindKey = "continuum.rewind.budget.v1"
 
     init(engine: ContinuumEngine) {
@@ -286,6 +297,9 @@ final class EmulationSettings: ObservableObject {
         if let stored = defaults.object(forKey: Self.mutedKey) as? Bool {
             muted = stored
         }
+        if let stored = defaults.object(forKey: Self.steadySoundKey) as? Bool {
+            steadySound = stored
+        }
         if let raw = defaults.string(forKey: Self.rewindKey) {
             // An older build stored "small", "medium" or "large" here. Those all meant rewind was
             // wanted, so they are read as "on" rather than falling back to the default, which would
@@ -306,6 +320,7 @@ final class EmulationSettings: ObservableObject {
         engine.setFilter(filter: pixelFilter.engineValue)
         engine.setVolume(volume: Float(volume))
         engine.setMuted(muted: muted)
+        engine.setSteadySound(on: steadySound)
         engine.setRewindBudgetBytes(budgetBytes: rewindBudget.bytes)
         // Deliberately not setting speed: 1x is the resting state and fast-forward is a held
         // button, so pushing a multiplier here would start every game fast.
