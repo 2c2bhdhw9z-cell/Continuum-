@@ -135,8 +135,8 @@ const SPECS: &[Spec] = &[
        (c"eeprom512", c"EEPROM 512 B"), (c"eeprom8k", c"EEPROM 8 KB"), (c"none", c"None")], c"auto"),
     (c"system", c"cboy_gba_hardware", c"Game Boy Advance cartridge extras",
      c"Auto knows which games have a clock, sensor or rumble built in; changes apply at the next start.",
-     &[(c"auto", c"Auto"), (c"none", c"None"), (c"rtc", c"Clock"), (c"solar", c"Solar sensor"),
-       (c"gyro", c"Gyro sensor"), (c"tilt", c"Tilt sensor"), (c"rumble", c"Rumble")], c"auto"),
+     &[(c"auto", c"Auto"), (c"none", c"None"), (c"rtc", c"Clock"), (c"solar", c"Solar sensor and clock"),
+       (c"gyro", c"Gyro sensor and rumble"), (c"tilt", c"Tilt sensor"), (c"rumble", c"Rumble")], c"auto"),
     (c"system", c"cboy_gbp", c"Game Boy Player rumble",
      c"Lets Advance games made for the Game Boy Player shake the phone, from the next start; leave it off for link-cable games.",
      OFF_ON, c"off"),
@@ -757,8 +757,8 @@ pub fn parse(get: impl Fn(&CStr) -> Option<String>, system_dir: Option<&str>) ->
         "eeprom8k" => Some((SaveKind::Eeprom, 14)), "none" => Some((SaveKind::None, 0)), _ => None,
     });
     s.gba_hardware = get(c"cboy_gba_hardware").and_then(|v| match v.as_str() {
-        "none" => Some(Hardware::None), "rtc" => Some(Hardware::Rtc), "solar" => Some(Hardware::Solar),
-        "gyro" => Some(Hardware::Gyro), "tilt" => Some(Hardware::Tilt), "rumble" => Some(Hardware::Rumble), _ => None,
+        "none" => Some(Hardware::NONE), "rtc" => Some(Hardware::RTC), "solar" => Some(Hardware::SOLAR | Hardware::RTC),
+        "gyro" => Some(Hardware::GYRO | Hardware::RUMBLE), "tilt" => Some(Hardware::TILT), "rumble" => Some(Hardware::RUMBLE), _ => None,
     });
     s.rtc_mode = match get(c"cboy_rtc").as_deref() { Some("game") => RtcMode::Game, Some("phone") => RtcMode::Phone, _ => RtcMode::Real };
     s.rtc_offset_hours = get(c"cboy_rtc_offset").and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -1252,7 +1252,7 @@ mod tests {
         assert_eq!(s.model, Model::Sgb2);
         assert!(s.boot_rom && s.gba_bios_file);
         assert_eq!(s.gba_save, Some((SaveKind::Eeprom, 6)));
-        assert_eq!(s.gba_hardware, Some(Hardware::Solar));
+        assert_eq!(s.gba_hardware, Some(Hardware::SOLAR | Hardware::RTC));
         assert_eq!((s.rtc_mode, s.rtc_offset_hours), (RtcMode::Phone, -6));
         assert_eq!(s.dmg_palette, palette("green"));
         assert_eq!(s.colorize, Colorize::Scheme(1));

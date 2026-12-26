@@ -246,6 +246,9 @@ impl Gba {
             }
         }
         next.bus.apu.agb = true;
+        // The parts on the board come from the cartridge, not from the state: one saved before a
+        // solar game's clock was there would take it away again.
+        next.bus.gpio.hw = self.bus.gpio.hw;
         next.bus.rom = std::mem::take(&mut self.bus.rom);
         next.bus.bios = std::mem::take(&mut self.bus.bios);
         // The cheat codes the app switched on stay on (they're not in the state).

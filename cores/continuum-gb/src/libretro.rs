@@ -851,9 +851,9 @@ impl Core {
         let s = &self.settings;
         let phone = crate::options::Source::Phone;
         let has_tilt = self.gb.bus.cart.kind == crate::cart::MbcKind::Mbc7
-            || self.gba.as_ref().is_some_and(|g| g.bus.gpio.hw == gba::gpio::Hardware::Tilt);
-        let has_gyro = self.gba.as_ref().is_some_and(|g| g.bus.gpio.hw == gba::gpio::Hardware::Gyro);
-        let has_light = self.gba.as_ref().is_some_and(|g| g.bus.gpio.hw == gba::gpio::Hardware::Solar);
+            || self.gba.as_ref().is_some_and(|g| g.bus.gpio.hw.has(gba::gpio::Hardware::TILT));
+        let has_gyro = self.gba.as_ref().is_some_and(|g| g.bus.gpio.hw.has(gba::gpio::Hardware::GYRO));
+        let has_light = self.gba.as_ref().is_some_and(|g| g.bus.gpio.hw.has(gba::gpio::Hardware::SOLAR));
         // libretro sensor actions: 0/1 accelerometer on/off, 2/3 gyroscope, 4/5 illuminance.
         if has_tilt {
             if s.tilt == phone { set(0, 0, 60) } else { set(0, 1, 0) };
@@ -1255,7 +1255,7 @@ fn build_machine(rom: Vec<u8>, s: &crate::options::Settings, dir: Option<&str>) 
         if let Some(hw) = s.gba_hardware {
             g.bus.gpio = gba::gpio::Gpio::new(hw);
         }
-        if g.bus.gpio.hw != gba::gpio::Hardware::None {
+        if g.bus.gpio.hw != gba::gpio::Hardware::NONE {
             log_line(&format!("cartridge extras: {:?}", g.bus.gpio.hw));
         }
         return Some((idle, Some(g)));
