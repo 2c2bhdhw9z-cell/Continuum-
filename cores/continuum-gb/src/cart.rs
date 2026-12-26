@@ -1798,6 +1798,10 @@ impl Cart {
         if !self.has_rtc || self.kind == MbcKind::HuC3 {
             return;
         }
+        // Stopped, it holds on to the part of a second it had reached (rtc3test, sub-second writes).
+        if self.rtc.regs[4] & 0x40 != 0 {
+            return;
+        }
         self.rtc.sub += t;
         if self.rtc.sub >= 4_194_304 {
             self.rtc.sub -= 4_194_304;

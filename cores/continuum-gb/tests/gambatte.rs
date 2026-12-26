@@ -199,10 +199,10 @@ const FLOOR: &[(&str, usize)] = &[
     ("cgb:cgbpal_m3", 40), // of 44
     ("cgb:display_startstate", 10), // of 10
     ("cgb:div", 6), // of 6
-    ("cgb:dma", 176), // of 229
+    ("cgb:dma", 217), // of 229
     ("cgb:enable_display", 115), // of 116
     ("cgb:halt", 83), // of 83
-    ("cgb:irq_precedence", 33), // of 44
+    ("cgb:irq_precedence", 44), // of 44
     ("cgb:lcd_offset", 42), // of 62
     ("cgb:lcdirq_precedence", 31), // of 31
     ("cgb:ly0", 58), // of 63
@@ -232,8 +232,8 @@ const FLOOR: &[(&str, usize)] = &[
     ("cgb:scx_during_m3", 94), // of 97
     ("cgb:scy", 43), // of 43
     ("cgb:serial", 44), // of 46
-    ("cgb:sound", 136), // of 161
-    ("cgb:speedchange", 204), // of 242
+    ("cgb:sound", 146), // of 161
+    ("cgb:speedchange", 230), // of 242
     ("cgb:sprites", 377), // of 380
     ("cgb:tima", 117), // of 119
     ("cgb:undef_ops", 10), // of 10

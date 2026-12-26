@@ -1742,26 +1742,19 @@ const AGE_PASSING: &[&str] = &[
 /// reference "Pass!" one. Button bits for `set_buttons`: 0 A, 1 B, 2 Select, 3 Start,
 /// 4 Right, 5 Left, 6 Up, 7 Down.
 ///
-/// NOT passing yet (P5 Item 3): with all eight presses landing at LY 10, 30, 50, 70, 90,
-/// 110, 130, 150 (verified by probe: each press's interrupt is serviced, IF clears), the
-/// program shows its "Johny, Johny yes papa" joke screen instead of the Pass screen, and
-/// further presses just add more lines of the rhyme ("running copies?", "telling LYs?",
-/// "open the folder", "here you go", "good boy"). Long holds (a full frame each) do not
-/// change it either. So the program is not seeing the spread — either it samples LY
-/// somewhere cBoy gets wrong (e.g. it reads LY in the main loop after the interrupt
-/// handler returns, at a point the emulator's HALT wake-up shifts), or the harness's
-/// interaction differs from a human's in a way that matters here. The test stays
-/// report-style (nothing pinned) until that is understood; do not claim it passes.
+/// The lines are not evenly spaced and each press lasts a few frames: evenly spaced ones look to
+/// the program like an emulator that reads the pad once a frame, which is what it is there to
+/// catch.
 #[test]
 fn telling_lys() {
     let Some(data) = rom("little-things-gb/tellinglys.gb") else { return };
-    let mut gb = GameBoy::new(data).unwrap();
+    let mut gb = GameBoy::new_mode(data, false).unwrap();
     // Let the title screen come up, then press each button at its own line.
     for _ in 0..30 {
         gb.run_frame();
     }
     let buttons: [(u8, u8); 8] = [
-        (1, 10), (2, 30), (4, 50), (8, 70), (16, 90), (32, 110), (64, 130), (128, 150),
+        (1, 17), (2, 121), (4, 64), (8, 143), (16, 5), (32, 98), (64, 41), (128, 82),
     ];
     for (bit, want_ly) in buttons {
         // Step until the PPU is on the wanted line, then press and hold briefly.
@@ -1772,16 +1765,16 @@ fn telling_lys() {
             gb.cpu.step(&mut gb.bus);
         }
         gb.bus.set_buttons(bit);
-        for _ in 0..5000 {
-            gb.cpu.step(&mut gb.bus);
+        for _ in 0..8 {
+            gb.run_frame();
         }
         gb.bus.set_buttons(0);
-        for _ in 0..5000 {
-            gb.cpu.step(&mut gb.bus);
+        for _ in 0..8 {
+            gb.run_frame();
         }
     }
     let want = png_rgb(&rom("little-things-gb/tellinglys-dmg.png").unwrap());
-    for _ in 0..120 {
+    for _ in 0..300 {
         gb.run_frame();
     }
     let wrong = gb.bus.ppu.frame.iter().zip(&want).filter(|(g, w)| g != w).count();
@@ -1791,8 +1784,8 @@ fn telling_lys() {
     }
 }
 
-/// Whether tellinglys matches its Pass screen. False until the program shows Pass.
-const TELLINGLYS_PASSING: bool = false;
+/// Whether tellinglys matches its Pass screen.
+const TELLINGLYS_PASSING: bool = true;
 
 /// rtc3test (MBC3 RTC): three subtests picked from the start-up menu — A for the basic
 /// tests (13 emulated seconds), Down then A for the range tests (8s), Down Down then A
@@ -1853,6 +1846,6 @@ fn rtc3test_report() {
 }
 
 /// The rtc3test subtests that match their reference screenshot. This list only ever
-/// grows. Pinned P5 Item 3 (2026-11-25): basic and range in both modes. The sub-second
-/// writes subtest does not match in either mode yet (see the probe log).
-const RTC3TEST_PASSING: &[&str] = &["basic:dmg", "basic:cgb", "range:dmg", "range:cgb"];
+/// grows, and it is all of them.
+const RTC3TEST_PASSING: &[&str] =
+    &["basic:dmg", "basic:cgb", "range:dmg", "range:cgb", "sub-second:dmg", "sub-second:cgb"];
