@@ -1,5 +1,14 @@
 # What is finished, and what is not
 
+**26 December 2026, afternoon Eastern: cBoy's leftovers. In the build after 260, which the owner asked for.**
+- Alyosha's Advance timing programs 99 to 125 of 133, the hw-test set 10 to 14 of 15, the clock
+  cartridge test 4 to 6 of 6, Gambatte 4,895 to 4,983 of 5,225. The heaviest Advance scenes cost
+  about a quarter less.
+- New: "Advance loudness limit" (the console's ten-bit output stage), save states from SameBoy, BGB
+  and Emulicious, and unlicensed cartridges (Wisdom Tree, Sachen, BBD, HiTek, GGB-81, Li Cheng,
+  Sintax; proved with small programs of our own, not the real games).
+- **Untested on a phone.** Steps K to O under "The install after that one" in TESTING.md.
+
 **26 December 2026, early morning Eastern: the owner's cBoy fix list. On master, in no install yet.**
 - Achievements read the right memory, a copy that never ends can't freeze a game, Advance timers and
   copies follow the console (6,997 of 7,002 checks, 6,094 before), Boktai has its clock and its sun

@@ -47,6 +47,17 @@ I. Printer: in a Game Boy game that prints (Pokémon Yellow's Pokédex, Game Boy
    settings, Game Boy Printer, on. Print something. The picture is in Files, Continuum, Game Boy
    Printer.
 J. Load an Advance save state from before this install. It carries on where you were.
+K. Play an Advance game with lots of rotating or see-through effects (a boss fight, a racing game, the
+   F-Zero or Mario Kart kind) for ten minutes. It stays at full speed and the phone doesn't get hotter
+   than on mGBA.
+L. Loudness: play an Advance game with loud music. ⋯, Core settings, "Advance loudness limit" has Like
+   the console, Exact and Off. Say which sounds best, and whether any of them distorts.
+M. A Pokémon Gold, Silver or Crystal clock: note the in-game time, close the game, wait, open it. The
+   clock moved on by the right amount.
+N. Optional: a save state from another emulator (SameBoy, BGB or Emulicious). In the game's save slots,
+   Files, Import a state file. Load it on cBoy. The game carries on from there; the music may start
+   again at its next note.
+O. Optional: an unlicensed cartridge (a Wisdom Tree Bible game, a Sachen 4-in-1). It opens and plays.
 
 The other cores:
 

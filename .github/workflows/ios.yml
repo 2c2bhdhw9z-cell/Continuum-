@@ -75,7 +75,8 @@ jobs:
   # ~30 minute .ipa build, or worse, letting a broken engine reach the phone.
   checks:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The cBoy tests fetch their test ROMs and run several suites here too.
+    timeout-minutes: 60
     # Reads the repository and nothing else; the write permission above is for the ipa job.
     permissions:
       contents: read

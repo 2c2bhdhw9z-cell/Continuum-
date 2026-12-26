@@ -5,7 +5,30 @@ Paste this to start a new chat:
 > Continue Continuum (repo 2c2bhdhw9z-cell/Continuum-). Read `.kiro/steering/owner-rules.md`,
 > then `.kiro/notes/HANDOFF.md`, then carry on.
 
-## START HERE (26 December 2026, early morning Eastern): the owner's seven cBoy fixes
+## START HERE (26 December 2026, afternoon Eastern): cBoy's leftovers, and the build after 260
+
+The owner asked for everything still open in cBoy, one build, the .ipa and a new report. The build
+carries this round, the three below, and nothing else is waiting.
+
+- **Advance** (`gba/bus.rs`, `gba/ppu.rs`): the BIOS's copy call and waits cost their cycles, halts
+  begun inside a copy, a timer's first cycle; layers, sprites and blending drawn a span at a time
+  (60,000 random lines the same as before). `SoundLimit` is `cboy_gba_sound_limit`.
+- **Color**: copies in HBlank across HALT, a speed switch and an interrupt (`Cpu::sleep`, `wake`,
+  `held_op`, `Bus::run_hdma`). An opcode read before a HALT that a copy was already due for runs
+  twice, as on the console. The sound chip follows the console revision (`Apu::rev_c`). A cartridge
+  clock keeps its part of a second while stopped.
+- **`src/unlicensed.rs`**: boards told by what only they have. Their registers follow the state's
+  layout behind `UNLICENSED_MAGIC`, only for those cartridges.
+- **`src/bess.rs` `import`**: another emulator's Game Boy state. The app files it as a cBoy state
+  (`foreignGameBoyState` in SaveStates.swift).
+- **Left**: 242 Gambatte checks (a picture put out of step by two speed switches, about 45; STAT and
+  LYC written on the very cycle something else changes, about 60; sound at power-on, 29; the rest in
+  ones and twos), 8 of Alyosha's (three need a real BIOS inside an interrupt, three are pictures that
+  never end), hw-test DMA3 XFER, seven mGBA Misc figures that belong to another compile of that ROM,
+  14 dots of "Layer toggle 2". Not there: Color infrared, three and four player cable, e-Reader.
+  Nothing known to need them stops a game.
+
+## Earlier (26 December 2026, early morning Eastern): the owner's seven cBoy fixes
 
 All on master with `[skip ci]`, in no install yet. They go in the build after 260 with the two
 rounds below, when the owner says yes. The Swift edits have only had their syntax checked.
