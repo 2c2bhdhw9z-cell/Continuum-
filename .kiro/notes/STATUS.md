@@ -3,7 +3,7 @@
 **26 December 2026, afternoon Eastern: cBoy's leftovers. In the build after 260, which the owner asked for.**
 - Alyosha's Advance timing programs 99 to 125 of 133, the hw-test set 10 to 14 of 15, the clock
   cartridge test 4 to 6 of 6, Gambatte 4,895 to 4,983 of 5,225. The heaviest Advance scenes cost
-  about a quarter less.
+  about a tenth less.
 - New: "Advance loudness limit" (the console's ten-bit output stage), save states from SameBoy, BGB
   and Emulicious, and unlicensed cartridges (Wisdom Tree, Sachen, BBD, HiTek, GGB-81, Li Cheng,
   Sintax; proved with small programs of our own, not the real games).

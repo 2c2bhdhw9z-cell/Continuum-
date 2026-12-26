@@ -1,30 +1,16 @@
 # What to test, and what to tell me
 
-Last updated 25 December 2026. The newest install is build 260, with the big cBoy
-update; its steps are the first section below. (Written 14 November, history: the build after 246
+Last updated 26 December 2026. The newest install is build 261, handed over; its
+steps are the first section below. (Written 14 November, history: the build after 246
 was the cBoy-timing build, 79 of Alyosha's 133 Advance timing tests inside it, and every link-port, halt and Game Boy test still passing.)
 Every older section is history. Do not ask the 192 passes again.
 No discs, no swapping discs, no second phone, no online, until they say otherwise. The TV check
 is still open.
 
-## Build 260 (25 December 2026): the big cBoy update
+## Build 261 (26 December 2026): cBoy's leftovers, and the other cores
 
-https://github.com/acefhjl/Continuum-/releases/download/build-260-b33ba98/Continuum-260.ipa
-Commit b33ba98. Checked: 0.8.0 build 260, 41 emulators, the JIT helper, the new cBoy inside.
-
-Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and Game Boy Advance.
-
-1. Open Super Mario Advance 2 (or another Advance game that said its save was corrupt). Save in the
-   game, close it, open it again. The save is there.
-2. Open an Advance Pokémon game and play a few minutes. It runs at full speed and the music doesn't
-   crackle.
-3. Open a Game Boy and a Game Boy Color game. The picture and sound are right and it runs smoothly.
-   The dot-by-dot "Exact" drawing is now the default.
-4. If one is slow or looks wrong: in the game, ⋯, Core settings, Picture drawing, Standard. Note
-   whether that fixes it.
-5. Save a state, play on, load it. The game goes back to where you saved.
-
-## The install after that one: cBoy's Game Boy side, and the other cores
+https://github.com/acefhjl/Continuum-/releases/download/build-261-1d6574b/Continuum-261.ipa
+Commit 1d6574b. Checked: 0.8.0 build 261, 41 emulators, the JIT helper, the new cBoy and its settings inside.
 
 For cBoy, pick it first (Settings, Cores). Its Game Boy and Game Boy Color side was rebuilt.
 
@@ -76,6 +62,23 @@ The other cores:
    and stops when you close the game.
 8. Pokémon Mini on cMini: play a game, get a new best score or unlock something, close the game, open
    it again with Restart. What you earned is still there.
+
+## Build 260 (25 December 2026): the big cBoy update
+
+https://github.com/acefhjl/Continuum-/releases/download/build-260-b33ba98/Continuum-260.ipa
+Commit b33ba98. Checked: 0.8.0 build 260, 41 emulators, the JIT helper, the new cBoy inside.
+
+Pick cBoy first: Settings, Cores, then the core for Game Boy, Game Boy Color and Game Boy Advance.
+
+1. Open Super Mario Advance 2 (or another Advance game that said its save was corrupt). Save in the
+   game, close it, open it again. The save is there.
+2. Open an Advance Pokémon game and play a few minutes. It runs at full speed and the music doesn't
+   crackle.
+3. Open a Game Boy and a Game Boy Color game. The picture and sound are right and it runs smoothly.
+   The dot-by-dot "Exact" drawing is now the default.
+4. If one is slow or looks wrong: in the game, ⋯, Core settings, Picture drawing, Standard. Note
+   whether that fixes it.
+5. Save a state, play on, load it. The game goes back to where you saved.
 
 ## Earlier: after 246, cBoy's Advance timing (in builds 247 to 258)
 

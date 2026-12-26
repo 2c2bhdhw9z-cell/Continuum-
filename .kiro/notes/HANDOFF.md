@@ -7,6 +7,7 @@ Paste this to start a new chat:
 
 ## START HERE (26 December 2026, afternoon Eastern): cBoy's leftovers, and the build after 260
 
+BUILD 261 (1d6574b) PASSED and was handed over; the owner tests it next (TESTING.md, first section).
 The owner asked for everything still open in cBoy, one build, the .ipa and a new report. The build
 carries this round, the three below, and nothing else is waiting.
 
