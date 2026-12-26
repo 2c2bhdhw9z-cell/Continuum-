@@ -69,6 +69,18 @@ impl Timer {
         }
     }
 
+    /// The reset a speed switch does. The timer sees it an M-cycle later than DIV does, except at
+    /// its slowest rate, so a count due in that M-cycle still comes.
+    pub fn speed_switch_reset(&mut self) {
+        let before = self.bit();
+        self.counter = self.counter.wrapping_add(4);
+        let due = self.tac & 3 != 0 && self.bit();
+        self.counter = 0;
+        if before || due {
+            self.inc_tima();
+        }
+    }
+
     pub fn write_tima(&mut self, v: u8) {
         if self.reloaded {
             return;

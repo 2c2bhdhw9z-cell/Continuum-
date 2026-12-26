@@ -231,6 +231,7 @@ impl GameBoy {
     pub fn set_cgb_revision(&mut self, rev: crate::ppu::CgbRev) {
         if self.console != Model::Agb {
             self.bus.ppu.cgb_rev = rev;
+            self.bus.apu.rev_c = rev == crate::ppu::CgbRev::C;
         }
     }
 

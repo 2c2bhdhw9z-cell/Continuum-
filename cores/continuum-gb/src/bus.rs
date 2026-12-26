@@ -31,6 +31,11 @@ pub const SERIAL_BYTE_CYCLES: u64 = 8 * 512;
 /// `Bus::start_serial_clock`).
 const SERIAL_CLOCK_PHASE: u16 = 4;
 
+/// `Clocking::hold_div`: the M-cycles left, and a flag that stays up until DIV is next reset,
+/// after a switch to double speed: the frame sequencer then runs an M-cycle behind DIV.
+const HELD: u8 = 0x0F;
+const APU_LAG: u8 = 0x80;
+
 /// Where the M-cycle's own work stands, and what is on its way into the next one. None of it was
 /// in a save state when their layout was fixed, so it is carried after that layout (gb.rs).
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -728,8 +733,12 @@ impl Bus {
         self.dots += u64::from(dots);
         self.cart.tick(dots);
         // Held at zero by STOP, and the sound chip with it.
-        if self.clocking.hold_div > 0 {
+        if self.clocking.hold_div & HELD != 0 {
             self.clocking.hold_div -= 1;
+            if self.clocking.hold_div & HELD == 0 {
+                // The sound chip's channels stand still for less of it.
+                self.apu.tick(if self.clocking.hold_div & APU_LAG != 0 { 4 } else { 2 });
+            }
             return;
         }
         if self.timer.tick_m() {
@@ -739,7 +748,8 @@ impl Bus {
             self.serial_edge();
         }
         let mask = if self.double_speed { 0x2000 } else { 0x1000 };
-        let bit = self.timer.counter & mask != 0;
+        let lag = if self.clocking.hold_div & APU_LAG != 0 { 4 } else { 0 };
+        let bit = self.timer.counter.wrapping_sub(lag) & mask != 0;
         self.apu.cgb = self.cgb_hardware;
         self.apu.double_speed = self.double_speed;
         if self.apu_div_bit && !bit {
@@ -991,16 +1001,28 @@ impl Bus {
     /// It holds DIV there for as many M-cycles.
     pub fn stop(&mut self, hold: u8) {
         self.log(format!("STOP (KEY1 armed: {})", self.speed_prepare));
-        self.reset_div();
+        self.reset_div(self.cgb && self.speed_prepare);
         self.clocking.hold_div = hold;
     }
 
-    fn reset_div(&mut self) {
+    fn reset_div(&mut self, speed_switch: bool) {
+        if self.clocking.hold_div & APU_LAG != 0 {
+            let mask = if self.double_speed { 0x2000 } else { 0x1000 };
+            if self.timer.counter & mask != 0 && !self.apu_div_bit {
+                self.apu.frame_rise();
+                self.apu_div_bit = true;
+            }
+        }
+        self.clocking.hold_div = 0;
         if self.timer.counter & self.serial_tap() != 0 {
             self.serial_edge();
             self.serial_interrupt_now();
         }
-        self.timer.write_div();
+        if speed_switch {
+            self.timer.speed_switch_reset();
+        } else {
+            self.timer.write_div();
+        }
         // DIV going to 0 drops the sequencer's bit at once if it was high (the stop_div tests).
         if self.apu_div_bit {
             self.apu.frame_step();
@@ -1021,6 +1043,7 @@ impl Bus {
         } else {
             self.clocking.freeze = if interrupt_waiting { 1 } else { 5 };
             self.clocking.switch_in = 6;
+            self.clocking.hold_div |= APU_LAG;
         }
     }
 
@@ -1266,7 +1289,7 @@ impl Bus {
                 // samples the trigger phase from it (see `Apu::div_written`).
                 self.apu.flip_lf_phase();
                 self.apu.div_written = true;
-                self.reset_div();
+                self.reset_div(false);
             }
             0xFF05 => self.timer.write_tima(v),
             0xFF06 => self.timer.write_tma(v),

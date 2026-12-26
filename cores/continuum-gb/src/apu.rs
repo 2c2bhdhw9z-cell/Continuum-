@@ -296,6 +296,10 @@ pub struct Apu {
     /// sets it from the revision at start-up, as it does `cgb`.
     #[serde(skip)]
     pub rev_b_length: bool,
+    /// A Color revision C or earlier (set by the machine): its sound chip still has most of the
+    /// Game Boy's odd ways, which revision D did away with.
+    #[serde(skip)]
+    pub rev_c: bool,
     /// DIV was written since the chip was last switched on (or since the last trigger):
     /// switching the chip on then starts the square's first step one tick later
     /// (`trig_lf = 0` instead of 1). A DIV write after the switch-on does not change
@@ -408,6 +412,7 @@ impl Default for Apu {
             chip: Chip::default(),
             cgb: false,
             rev_b_length: false,
+            rev_c: false,
             div_written: false,
             trig_lf: 1,
             step_this_cycle: false,
@@ -525,6 +530,11 @@ impl Apu {
 
     // ------------------------------------------------------------ what the channels put out
 
+    /// A Game Boy's chip, or a Color's from before revision D.
+    fn old_chip(&self) -> bool {
+        !self.agb && (!self.cgb || self.rev_c)
+    }
+
     fn dac(&self, i: usize) -> bool {
         if self.agb {
             return true;
@@ -619,7 +629,7 @@ impl Apu {
     /// Writing NRx2 while the channel plays nudges the volume the way the envelope's own
     /// circuits do when their inputs change under them. The Game Boy goes through $FF on the way.
     fn zombie(&self, volume: &mut u8, new: u8, old: u8, count: &mut u8, clock: &mut EnvClock) {
-        if self.cgb || self.agb {
+        if !self.old_chip() {
             Self::zombie_step(volume, new, old, count, clock);
         } else {
             Self::zombie_step(volume, 0xFF, old, count, clock);
@@ -693,9 +703,10 @@ impl Apu {
     fn nr10_glitch(&mut self, v: u8) {
         let nr10 = self.regs[NR10];
         let lf = self.lf_write();
+        let old = self.old_chip();
         let s = &mut self.chip.sweep;
         let mut done = false;
-        if self.cgb || self.agb {
+        if !old {
             if s.reload == 2 {
                 s.calc = v & 7;
                 if s.calc == 0 {
@@ -846,7 +857,8 @@ impl Apu {
 
     /// A trigger sets the counter's next reload by where in the chip's 512 kHz cycle it lands.
     fn noise_start(&mut self) {
-        let old_rev = !self.cgb && !self.agb;
+        let old_rev = self.old_chip();
+        let old_ds = old_rev && self.double_speed;
         let active = self.chip.active[3];
         let nr42 = self.regs[NR42];
         let nr43 = self.regs[NR43];
@@ -860,6 +872,8 @@ impl Apu {
         let mut instant = false;
         let mut div1_glitch = false;
         if divisor > 1 && n.countdown == 1 {
+            n.counter = (n.counter + 1) & 0x3FFF;
+        } else if divisor > 1 && n.countdown == 2 && active && old_ds {
             n.counter = (n.counter + 1) & 0x3FFF;
         } else if n.countdown == 2 && n.phase & 3 == 0 && active {
             if divisor == 0 {
@@ -896,9 +910,17 @@ impl Apu {
             }
         } else if divisor != 0 {
             if n.phase & 2 != 0 {
-                c -= 2;
-            } else if divisor > 1 || (active && nr43 & 0xF0 == 0) {
+                c += if old_ds && divisor == 1 { 2 } else { -2 };
+            } else if (divisor > 1 && !old_ds) || (active && nr43 & 0xF0 == 0) {
                 c -= 4;
+            }
+        }
+        if divisor == 0 && old_ds {
+            if n.phase & 1 == 0 {
+                c += 2;
+            }
+            if was_background && !active {
+                c -= 1;
             }
         }
         if divisor > 1 {
@@ -934,7 +956,7 @@ impl Apu {
         if (old ^ new) & 0xF0 == 0 {
             return;
         }
-        let old_rev = !self.cgb && !self.agb;
+        let old_rev = self.old_chip();
         let mut counter = self.chip.noise.counter;
         if old_rev && self.chip.noise.reloaded {
             counter |= counter.wrapping_sub(1) & 0x3FFF;
@@ -1325,7 +1347,7 @@ impl Apu {
                 if self.chip.sweep.calc != 0 || self.chip.sweep.reload != 0 {
                     self.nr10_glitch(v);
                 }
-                let old_neg = self.regs[NR10] & 8 != 0 || dmg;
+                let old_neg = self.regs[NR10] & 8 != 0 || self.old_chip();
                 self.regs[NR10] = v;
                 let s = &self.chip.sweep;
                 if s.shadow + s.completed + u16::from(old_neg) > 0x7FF && v & 8 == 0 {
@@ -1367,7 +1389,7 @@ impl Apu {
                     self.chip.wave.pulsed = false;
                     if self.chip.active[2] && self.chip.wave.countdown == 0 && !self.agb {
                         self.chip.wave.byte = self.regs[WAVE + usize::from(self.addr_bus & 0xF)];
-                    } else if self.chip.active[2] && self.chip.wave.just_read && dmg {
+                    } else if self.chip.active[2] && self.chip.wave.just_read && self.old_chip() {
                         self.chip.wave.byte = self.regs[WAVE + NR30];
                     }
                     self.silence(2);
@@ -1414,11 +1436,11 @@ impl Apu {
                     if divisor == 0 {
                         divisor = 2;
                     }
-                    let extra = if divisor == 2 { 0 } else if dmg { [2, 1, 4, 3][usize::from(self.chip.noise.phase & 3)] } else { [2, 1, 0, 3][usize::from(self.chip.noise.phase & 3)] };
+                    let extra = if divisor == 2 { 0 } else if self.old_chip() { [2, 1, 4, 3][usize::from(self.chip.noise.phase & 3)] } else { [2, 1, 0, 3][usize::from(self.chip.noise.phase & 3)] };
                     self.chip.noise.countdown = (divisor + extra) as u8;
                 }
-                if dmg {
-                    // The Game Boy: a write as the counter reloads can clock it on the old count.
+                if self.old_chip() {
+                    // A write as the counter reloads can clock it on the old count.
                     let n = &self.chip.noise;
                     if n.reloaded {
                         let old = self.regs[NR43];
@@ -1444,7 +1466,8 @@ impl Apu {
     /// NR14 or NR24: the period's top bits, the length switch, and the trigger.
     fn pulse_nrx4(&mut self, ch: usize, v: u8) {
         let reg = sq_reg(ch, 4);
-        let ce = self.cgb && !self.agb;
+        let old = self.old_chip();
+        let ce = self.cgb && !self.agb && !old;
         let was_active = self.chip.active[ch];
         {
             let old_top = self.regs[reg] & 7;
@@ -1485,8 +1508,7 @@ impl Apu {
                         p.index = (p.index + 1) & 7;
                         unquiet = true;
                     }
-                    let up = !ce && self.double_speed;
-                    p.delay = if up { 6 + lf } else { 6 - lf };
+                    p.delay = 6 - lf;
                     p.countdown = (p.period ^ 0x7FF) * 2 + u16::from(p.delay);
                 } else {
                     // A restart after a DIV write since the switch-on follows the
@@ -1535,7 +1557,7 @@ impl Apu {
                 s.completed = 0;
                 if nr10 & 7 != 0 {
                     s.calc = nr10 & 7;
-                    s.reload = if (lf ^ u8::from(!double)) != 0 && !self.cgb && !self.agb { 3 } else { 2 };
+                    s.reload = if (lf ^ u8::from(!double)) != 0 && old { 3 } else { 2 };
                     s.unshifted = false;
                     if !was_active {
                         s.reload += 1;

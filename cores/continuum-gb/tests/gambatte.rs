@@ -153,6 +153,8 @@ fn digits(frame: &[u32], n: usize) -> String {
 fn run(c: &Case, exact: bool) -> Result<(), String> {
     let data = std::fs::read(&c.rom).unwrap();
     let mut gb = GameBoy::new_mode(data, c.cgb).map_err(|e| e.to_string())?;
+    // The Color the answers were read off is a CPU CGB C.
+    gb.set_cgb_revision(continuum_gb::ppu::CgbRev::C);
     gb.bus.ppu.exact = exact;
     // The suite's own runner looks at the sixteenth frame's worth of picture and sound.
     let run_to = |gb: &mut GameBoy, frames: u64| {
