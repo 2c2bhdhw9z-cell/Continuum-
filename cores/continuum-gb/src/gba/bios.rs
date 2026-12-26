@@ -59,7 +59,7 @@ pub fn swi(cpu: &mut Cpu, bus: &mut Bus, n: u32) {
             // game. Once the interrupt has been dealt with the wait returns to the game.
             bus.halt_return = Some(cpu.pc);
             cpu.pc = 0x70;
-            bus.halted = true;
+            bus.halt();
         }
         0x04 | 0x05 => {
             // VBlankIntrWait is IntrWait(throw the old flag away, VBlank). "Throw away" must
@@ -600,7 +600,7 @@ fn intr_wait(cpu: &mut Cpu, bus: &mut Bus, again: bool) {
     // Not yet: halt and run this SWI again after the interrupt returns.
     cpu.r[0] = 0;
     cpu.r[3] = WAITING;
-    bus.halted = true;
+    bus.halt();
     cpu.pc = cpu.pc.wrapping_sub(if cpu.thumb() { 2 } else { 4 });
     cpu.cpsr &= !0x80;
 }

@@ -502,50 +502,21 @@ fn bios_sound_driver() {
 /// Alyosha's timing tests (alyosha-tas/gba-tests, MIT): jsmolka's collection plus cycle-exact
 /// tests of the prefetch buffer, wait states, DMA, timers, interrupts and serial, each written
 /// against a real console. Like jsmolka's, a test ends in `B .` with r12 = 0 when it passed
-/// (or a failed test's number, or the time it measured). These pass and must keep passing.
-/// All 18 prefetch-buffer tests are among them; most of the rest that fail need a DMA that
-/// can be interrupted by another, interrupts taken a few cycles late, the serial port's own
-/// timing, or the real BIOS's start-up timing.
-const ALYOSHA_PASS: &[&str] = &[
-    "Bus/DMA_Outside_Bios_Bus.gba", "DMA/DMA_Mode_Change.gba",
-    "DMA/DMA_pause_timing_end_1.gba", "DMA/DMA_pause_timing_end_3.gba",
-    "DMA/DMA_pause_timing_mid_1.gba", "Interactions/Halt_DMA_IRQ.gba",
-    "Interactions/Halt_DMA_IRQ_Read_OAM.gba", "Interactions/Halt_IRQ.gba",
-    "Interactions/Internal_Cycle_DMA_IRQ_7.gba",
-    "Interactions/Internal_Cycle_DMA_IRQ_Br_pre.gba",
-    "Interactions/Internal_Cycle_DMA_IRQ_ST_p3.gba",
-    "Interactions/Internal_Cycle_DMA_IRQ_br.gba",
-    "Interactions/Internal_Cycle_DMA_IRQ_ldr_IWRAM.gba", "LDM/LDM_ALU.gba",
-    "LDM/LDM_ALU_IMM.gba", "LDM/LDM_ALU_Store.gba", "LDM/LDM_Bx.gba", "LDM/LDM_LD.gba",
-    "LDM/LDM_MUL_UL_32.gba", "LDM/LDM_MUL_UL_SL.gba", "LDM/LDM_Swap.gba", "STM_ALU_IMM.gba",
-    "Serial/serial_read_data.gba", "Serial/serial_time.gba", "Serial/serial_time_2.gba",
-    "Serial/serial_time_2M.gba", "Serial/serial_time_2M_2.gba", "Serial/serial_time_2M_3.gba",
-    "Serial/serial_time_3.gba", "Serial/serial_time_start_bit.gba", "arm/Coprocessor_14.gba",
-    "arm/arm.gba", "bios/bios.gba", "fifo_dma/fifo_3.gba", "fifo_dma/fifo_4.gba",
-    "fifo_dma/fifo_6.gba", "fifo_dma/fifo_dma_disable_3.gba",
-    "fifo_dma/fifo_dma_disable_4.gba", "fifo_dma/fifo_dma_disable_5.gba", "irq/BL_1.gba",
-    "irq/BL_IRQ.gba", "irq/BL_IRQ_2.gba", "irq/BL_IRQ_3.gba", "irq/BL_IRQ_R14.gba",
-    "irq/IE.gba", "irq/IF_Timer.gba", "irq/IRQ_sub.gba", "irq/IRQ_sub_2_slow.gba", "irq/IRQ_sub_slow.gba",
-    "memory/PAL_8_bit_writes.gba", "memory/VRAM_8_bit_writes.gba", "memory/memory.gba",
-    "nes/nes.gba", "ppu/Sprite_Last_VRAM_Access.gba", "ppu/Sprite_Last_VRAM_Access_Free.gba",
-    "ppu/hello.gba", "ppu/shades.gba", "ppu/start_up.gba", "ppu/start_up_vbl_irq.gba",
-    "ppu/start_up_vbl_irq_halt.gba", "ppu/stripes.gba", "prefetcher/bounday_test_1.gba",
-    "prefetcher/prefetcher_boundary_1.gba", "prefetcher/prefetcher_boundary_2.gba",
-    "prefetcher/prefetcher_boundary_3.gba", "prefetcher/prefetcher_boundary_4.gba",
-    "prefetcher/prefetcher_branch_thumb.gba", "prefetcher/prefetcher_branch_thumb_2.gba",
-    "prefetcher/prefetcher_branch_thumb_3.gba", "prefetcher/prefetcher_branch_thumb_4.gba",
-    "prefetcher/prefetcher_branch_thumb_5.gba", "prefetcher/prefetcher_branch_thumb_6.gba",
-    "prefetcher/prefetcher_branch_thumb_arm.gba",
-    "prefetcher/prefetcher_branch_thumb_arm_3.gba",
-    "prefetcher/prefetcher_branch_thumb_arm_4.gba", "prefetcher/prefetcher_dma.gba",
-    "prefetcher/prefetcher_full_arm.gba", "prefetcher/prefetcher_full_arm_2.gba",
-    "prefetcher/prefetcher_full_thumb.gba", "psr/psr.gba", "save/flash128.gba", "save/flash64.gba",
-    "save/none.gba", "save/sram.gba", "thumb/Pop_no_regs.gba", "thumb/Push_no_regs.gba",
-    "thumb/blx.gba", "thumb/cpy.gba", "thumb/thumb.gba", "timer/timer.gba",
-    "timer/timer_disable.gba", "timing/dma_long.gba", "timing/prefetch_enable.gba",
-    "timing/prefetch_enable_2.gba", "unsafe/fifo_dma_disable_jam.gba",
-    "unsafe/fifo_dma_disable_jam_2.gba", "unsafe/unsafe.gba",
-    "Bus/DMA_CPU_Bus_Interaction.gba", "Bus/Unused_location_update_bus.gba",
+/// (or a failed test's number, or the time it measured). All pass but these.
+const ALYOSHA_FAIL: &[&str] = &[
+    "Serial/serial_time_start_bit_2.gba",
+    "fifo_dma/fifo.gba",
+    "irq/halt_pc.gba",
+    "irq/halt_pc_2.gba",
+    "irq/halt_pc_3.gba",
+    "irq/halt_pc_4.gba",
+    "ppu/Sprite_Disable_Midline.gba",
+    "ppu/Sprite_Disable_on_VRAM_Access.gba",
+    "ppu/stripes_x_offset.gba",
+    "timer/timer_reset.gba",
+    "timing/cpy_data_bios.gba",
+    "timing/dma_from_bios.gba",
+    "unsafe/prefetcher_branch_thumb_arm_2.gba",
 ];
 
 #[test]
@@ -573,7 +544,7 @@ fn alyosha_timing_tests() {
         let name = p.strip_prefix(&root).unwrap().display().to_string();
         let mut gba = Gba::new(std::fs::read(p).unwrap());
         let r = run_to_idle(&mut gba, 600);
-        let pinned = ALYOSHA_PASS.contains(&name.as_str());
+        let pinned = !ALYOSHA_FAIL.contains(&name.as_str());
         match r {
             Some(0) => {
                 passed += 1;
@@ -590,7 +561,7 @@ fn alyosha_timing_tests() {
     }
     eprintln!("alyosha: {passed} of {} pass", all.len());
     if !newly.is_empty() {
-        eprintln!("also passing now (add them to ALYOSHA_PASS): {newly:?}");
+        eprintln!("also passing now (take them out of ALYOSHA_FAIL): {newly:?}");
     }
     assert!(broken.is_empty(), "timing tests that passed no longer do: {broken:?}");
     assert_eq!(all.len(), 133, "the pinned collection has 133 tests");

@@ -84,7 +84,6 @@ mod steps {
             r.1 = end;
             gba.cpu = Cpu::from_list(&before, [pipe[0], pipe[1]]);
             gba.bus.script = Some(script);
-            gba.bus.irq_committed = false;
             let mut cpu = gba.cpu.clone();
             cpu.step(&mut gba.bus);
             let s = gba.bus.script.take().unwrap();

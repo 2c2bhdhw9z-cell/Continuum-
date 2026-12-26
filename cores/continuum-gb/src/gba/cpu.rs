@@ -401,7 +401,6 @@ impl Cpu {
     /// IRQ entry: the opcode read that was due still happens, then the pipeline is refilled at
     /// the vector.
     fn irq(&mut self, bus: &mut Bus) {
-        bus.irq_committed = false;
         bus.bios_latch = 0xE25E_F004;
         let thumb = self.thumb();
         let len = if thumb { 2 } else { 4 };
@@ -723,6 +722,12 @@ impl Cpu {
         bus.idle(1);
     }
 
+    /// A signed halfword: at an odd address, its upper byte alone, sign and all.
+    fn signed_half(bus: &mut Bus, addr: u32) -> u32 {
+        let v = bus.read16(addr) as i16;
+        (if addr & 1 != 0 { v >> 8 } else { v }) as i32 as u32
+    }
+
     fn arm_half(&mut self, bus: &mut Bus, op: u32) {
         let p = op & (1 << 24) != 0;
         let u = op & (1 << 23) != 0;
@@ -744,11 +749,7 @@ impl Cpu {
                 1 => ror(bus.read16(addr), (addr & 1) * 8),
                 2 => bus.read8(addr) as i8 as i32 as u32,
                 _ => {
-                    if addr & 1 != 0 {
-                        bus.read8(addr) as i8 as i32 as u32
-                    } else {
-                        bus.read16(addr) as i16 as i32 as u32
-                    }
+                    Self::signed_half(bus, addr)
                 }
             };
             bus.idle(1);

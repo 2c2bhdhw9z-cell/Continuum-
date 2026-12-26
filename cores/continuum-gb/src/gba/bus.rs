@@ -16,7 +16,7 @@ use crate::apu::Apu;
 
 pub const CPU_HZ: u64 = 16_777_216;
 pub(super) const LINE: u32 = 1232;
-const HBLANK_AT: u32 = 1006;
+const HBLANK_AT: u32 = 1007;
 /// The first of a line's 240 dots comes this many cycles into it; the last ends at HBlank.
 const FIRST_DOT_AT: u32 = HBLANK_AT - 4 * W as u32;
 /// When a line reads which backgrounds are on: before its first dot.
@@ -195,8 +195,7 @@ pub struct BusTiming {
     /// The cycle each channel switched on to run straight away really starts (two cycles
     /// after the write; the CPU carries on until then), `u64::MAX` for none.
     dma_due: [u64; 4],
-    /// The cycle the CPU's last bus access ended: a DMA that comes due while the CPU is only
-    /// busy inside itself runs alongside it.
+    /// Not used any more; it keeps its place in the saved layout.
     bus_end: u64,
 }
 
@@ -204,6 +203,83 @@ impl Default for BusTiming {
     fn default() -> Self {
         BusTiming { prefetch: Prefetch::default(), after_code: false, thumb: false, timer_at: [0; 4], memcnt: 0x0D00_0020, dma_due: [u64::MAX; 4], bus_end: 0 }
     }
+}
+
+/// A signal on its way to the processor: what it reads now, and the changes still travelling
+/// towards it (each with the cycle it gets there).
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Signal {
+    level: bool,
+    coming: [(u64, bool); 4],
+    n: u8,
+}
+
+impl Signal {
+    /// The level it ends up at once everything on its way has arrived.
+    fn last(&self) -> bool {
+        if self.n == 0 { self.level } else { self.coming[usize::from(self.n) - 1].1 }
+    }
+
+    fn push(&mut self, at: u64, level: bool) {
+        if self.last() == level {
+            return;
+        }
+        if self.n == 4 {
+            self.arrive();
+        }
+        let at = if self.n == 0 { at } else { at.max(self.coming[usize::from(self.n) - 1].0) };
+        self.coming[usize::from(self.n)] = (at, level);
+        self.n += 1;
+    }
+
+    fn arrive(&mut self) {
+        self.level = self.coming[0].1;
+        self.coming.rotate_left(1);
+        self.n -= 1;
+    }
+
+    /// What it reads at cycle `now`.
+    #[inline(always)]
+    fn at(&mut self, now: u64) -> bool {
+        while self.n > 0 && self.coming[0].0 <= now {
+            self.arrive();
+        }
+        self.level
+    }
+
+    /// The cycle it goes high, if it is not high yet and on its way there.
+    fn rises(&self) -> Option<u64> {
+        self.coming[..usize::from(self.n)].iter().find(|c| c.1).map(|c| c.0)
+    }
+
+    /// The processor stood still for a DMA from cycle `from` up to `to`: its last two steps in
+    /// did not happen in those cycles.
+    fn stall(&mut self, from: u64, to: u64) {
+        for c in &mut self.coming[..usize::from(self.n)] {
+            if c.0 >= from && c.0 <= to {
+                c.0 = if c.0 == from { to } else { to + 1 };
+            }
+        }
+    }
+}
+
+/// The interrupt line's and the halt's short-lived state. Saved last (`Gba::save_state`): a state
+/// is made at the end of a frame, just when the VBlank interrupt is on its way.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Lines {
+    /// IME and a flag IE allows, as the processor sees it.
+    irq: Signal,
+    /// The same without IME: what ends a halt.
+    wake: Signal,
+    /// The first cycle of the last bus access (or the last cycle of its own) of the instruction
+    /// just run: when the processor looks at the interrupt line.
+    looked: u64,
+    /// The cycle the halt in progress took hold.
+    halt_at: u64,
+    /// The flags raised last, and the cycle they can first be read in IF.
+    raised: (u16, u64),
+    /// The video-capture DMA runs this frame: looked at once, at the end of the picture before.
+    capture: bool,
 }
 
 /// The mini BIOS this core puts at $00000000: the IRQ vector and the real BIOS's IRQ dispatcher
@@ -215,13 +291,6 @@ fn full_fifo() -> [u8; 2] {
 
 fn yes() -> bool {
     true
-}
-
-/// `Bus::dma_running` with no transfer under way.
-const NO_CHANNEL: u8 = 4;
-
-fn no_channel() -> u8 {
-    NO_CHANNEL
 }
 
 fn mini_bios() -> Vec<u8> {
@@ -275,7 +344,7 @@ impl BusScript {
         match self.reads.pop_front() {
             Some((n, a, v)) if n == size && a & !(n - 1) == addr & !(size - 1) => v,
             // A signed halfword at an odd address is a byte to us: the same byte of it.
-            Some((2, a, v)) if size == 1 && a & !1 == addr & !1 => v >> ((addr & 1) * 8) & 0xFF,
+            Some((1, a, v)) if size == 2 && a == addr => v * 0x0101,
             _ => {
                 self.wrong.push((size, addr));
                 0
@@ -365,21 +434,9 @@ pub struct Bus {
     seq_acc: u32,
     #[serde(skip)]
     pub frame_ready: bool,
-    /// An interrupt is requested and IME is on, so the processor is on its way to the handler
-    /// (the three cycles of `IRQ_DELAY`), and the cycle it gets there. Not saved: it lasts
-    /// three cycles, so a state saved in the middle of it starts afresh.
+    /// Interrupts on their way to the processor, and the halt (saved on its own).
     #[serde(skip)]
-    irq_pending: bool,
-    #[serde(skip)]
-    irq_at: u64,
-    /// A pending interrupt whose delay runs out inside the three cycles an IE, IF or IME
-    /// write takes to land: the write does not cancel it, and the processor still enters
-    /// the handler even though the switch is off by then. Cleared when it is taken.
-    #[serde(skip)]
-    pub irq_committed: bool,
-    /// The cycle a write to IE or IME lands on (writes take effect three cycles later).
-    #[serde(skip)]
-    irq_write_at: u64,
+    pub lines: Lines,
     /// Mid-scanline span state: the line a span belongs to (-1: none open) and the next dot
     /// to render from on it. Not saved: a state made mid-line re-renders the line whole.
     #[serde(skip)]
@@ -400,11 +457,11 @@ pub struct Bus {
     /// Absolute line counter (never wraps), so what is dated by it survives the 228-line wrap.
     #[serde(skip)]
     line_abs: u64,
-    /// When each sound queue's refill is due (0 = none asked for).
-    #[serde(skip)]
-    fifo_due: [u64; 2],
     #[serde(skip)]
     in_dma: bool,
+    /// What the small work RAM's own data lines last carried (see `drive`). Not saved.
+    #[serde(skip)]
+    iwram_bus: u32,
     /// The value the last unit of each channel's transfers carried. The channel keeps it, and
     /// carries it again when it reads from where nothing answers. Not saved.
     #[serde(skip)]
@@ -414,27 +471,11 @@ pub struct Bus {
     dma_was_last: bool,
     #[serde(skip)]
     dma_last: u32,
-    /// The channel whose transfer is under way ([`NO_CHANNEL`] for none).
-    #[serde(skip, default = "no_channel")]
-    dma_running: u8,
-    /// The cycle each channel's last transfer ended.
-    #[serde(skip)]
-    dma_end: [u64; 4],
-    /// Channels that came due while a DMA was running and are waiting their turn in it.
-    #[serde(skip)]
-    dma_wait: u8,
     /// A SWP is between its read and its write: the bus is locked, so a DMA that comes due
     /// waits until the write has happened (the Aging Cartridge's "SWP LOCKS BUS"). Only ever
     /// true while one instruction runs, so it is not saved.
     #[serde(skip)]
     pub dma_locked: bool,
-    /// HBlank/VBlank DMA channels whose trigger fell inside a SWP's lock: they run at the
-    /// next bus access after the lock clears, instead of between the SWP's read and write.
-    #[serde(skip)]
-    pub dma_deferred: u8,
-    /// The clock is being run forward right now (`advance`).
-    #[serde(skip)]
-    in_advance: bool,
     /// Where a halt has to go back to when it ends: the wait at $70 is the BIOS's own, and once
     /// the interrupt has been dealt with it returns the processor to the game. Saved with the
     /// rest of the short-lived state, not in the fixed layout above.
@@ -480,10 +521,13 @@ pub struct Bus {
     /// The cycle each timer's reload value was last written to land on, and the value it had.
     #[serde(skip)]
     reload_was: [(u64, u16); 4],
-    /// Speed only, never saved: the earliest cycle a DMA switched on to start straight away is
-    /// due (`None`: worked out again on the next access).
+    /// Speed only, never saved: the earliest cycle a DMA is due (`u64::MAX`: none is).
     #[serde(skip)]
-    next_dma: Option<u64>,
+    next_dma: u64,
+    /// Speed only, never saved: a channel waits for an HBlank, a VBlank, a line or a sound queue,
+    /// so one can come due in the middle of an instruction.
+    #[serde(skip)]
+    dma_armed: bool,
     /// Speed only, never saved: the cycle before which running the machine on changes
     /// nothing but the clock counters and the sound chip. Up to there `run_pending` moves the
     /// counters and leaves the sound for later; 0 = worked out again on the next access.
@@ -544,8 +588,10 @@ impl Bus {
             fifo: Default::default(),
             halted: false,
             keys: 0,
-            line_cycle: 500,
-            line: 0,
+            // Where the picture is when the console's BIOS hands over to the cartridge: the only
+            // cycle that satisfies every one of the timing programs that measure from there.
+            line_cycle: 839,
+            line: 126,
             pending: 0,
             cycles: 0,
             last_addr: 0,
@@ -556,32 +602,25 @@ impl Bus {
             gb_acc: 0,
             seq_acc: 0,
             frame_ready: false,
-            irq_pending: false,
-            irq_at: 0,
-            irq_committed: false,
-            irq_write_at: 0,
+            lines: Lines::default(),
             span_line: -1,
             span_x: 0,
             oam_snap: Vec::new(),
             bg_latch: [0; 3],
             bg_latched: 0,
             line_abs: 0,
-            fifo_due: [0; 2],
             in_dma: false,
             dma_bus: [0; 4],
             dma_was_last: false,
             dma_last: 0,
-            dma_running: NO_CHANNEL,
-            dma_end: [0; 4],
-            dma_wait: 0,
             dma_locked: false,
-            dma_deferred: 0,
-            in_advance: false,
             halt_return: None,
             tm: BusTiming::default(),
             rom_patches: Vec::new(),
             next_timer: None,
-            next_dma: None,
+            iwram_bus: 0,
+            next_dma: u64::MAX,
+            dma_armed: false,
             reload_was: [(0, 0); 4],
             fast_until: 0,
             lazy_sound: 0,
@@ -606,7 +645,7 @@ impl Bus {
     /// Forget the times worked out ahead (after a state load replaced the timers or the DMAs).
     pub fn forget_cached_times(&mut self) {
         self.next_timer = None;
-        self.next_dma = None;
+        self.note_dma();
         self.fast_until = 0;
         self.work_out_rom_wait();
     }
@@ -644,6 +683,13 @@ impl Bus {
         byte(off, v & 0xFF) | byte(off + 1, v >> 8) << 8
     }
 
+    /// Switched on with a BIOS of its own to run: where the picture is then, as measured on a
+    /// console after a reset (NanoBoyAdvance, ppu.cc).
+    pub(super) fn power_on(&mut self) {
+        self.line = 225;
+        self.line_cycle = LINE - 226;
+    }
+
     pub fn post_bios(&mut self) {
         self.io[0x300] = 1; // POSTFLG
         self.io[0x88] = 0x00;
@@ -667,26 +713,43 @@ impl Bus {
     }
 
     pub fn request_irq(&mut self, bits: u16) {
-        let v = self.io16(0x202) | bits;
-        self.set_io16(0x202, v);
-        self.irq_ready();
+        self.request_irq_at(bits, self.now());
     }
 
-    /// The console does not enter an interrupt on the instruction the flag is raised: it takes
-    /// three cycles to work through the ARM7's own pipeline, and only then does the processor
-    /// jump to the handler. Every one of the Advance's timing test programs measures that
-    /// delay to the cycle, and games rely on it (a wait-for-vblank loop is written in it).
-    /// Writing IE, IF or IME starts the same three cycles from where the write lands.
-    const IRQ_DELAY: u64 = 3;
+    fn request_irq_at(&mut self, bits: u16, at: u64) {
+        let v = self.io16(0x202);
+        let new = bits & !v;
+        if new != 0 {
+            let same = self.lines.raised.1 == at + 1;
+            self.lines.raised = (new | if same { self.lines.raised.0 } else { 0 }, at + 1);
+        }
+        self.set_io16(0x202, v | bits);
+        self.irq_changed(at);
+    }
+
+    /// A flag, IE or IME changed at cycle `at`. The processor sees what that does to the
+    /// interrupt line two cycles later, whichever way it changed: an interrupt switched off in
+    /// that time is still taken if the processor looks before the change gets there.
+    fn irq_changed(&mut self, at: u64) {
+        let on = self.irq_requested();
+        self.lines.wake.push(at + Self::IRQ_DELAY, on);
+        self.lines.irq.push(at + Self::IRQ_DELAY, on && self.io[0x208] & 1 != 0);
+    }
+
+    /// The cycles a change takes to get to the processor.
+    const IRQ_DELAY: u64 = 2;
+    /// The cycles the processor takes to start again once it sees the flag that ends a halt.
+    const HALT_LEAVE: u64 = 1;
 
     /// The few pieces of state that live only a handful of cycles — a transfer in progress on
-    /// the link port, an interrupt on its way, the units a DMA has left after a higher priority
-    /// channel cut in — so a save state made in the middle of one carried on the same.
+    /// the link port, the units a DMA has left after a higher priority channel cut in — so a
+    /// save state made in the middle of one carries on the same. (The interrupt's part of it is
+    /// as older states had it; `lines` is what counts now.)
     pub fn cycle_state(
         &self,
     ) -> (super::sio::Sio, (bool, u64, bool), (u8, [Option<(u32, bool)>; 4]), Option<u32>) {
         let pend = self.dma.each_ref().map(|d| d.pending_channel);
-        (self.sio.clone(), (self.irq_pending, self.irq_at, self.irq_committed), (self.dma_wait, pend), self.halt_return)
+        (self.sio.clone(), (self.irq_requested(), self.now() + 1, false), (0, pend), self.halt_return)
     }
 
     /// For a state with nothing of the sound filter in it.
@@ -698,74 +761,56 @@ impl Bus {
         &mut self,
         c: (super::sio::Sio, (bool, u64, bool), (u8, [Option<(u32, bool)>; 4]), Option<u32>),
     ) {
-        let (sio, (pending, at, committed), (wait, pend), halt_return) = c;
+        let (sio, _, (wait, pend), halt_return) = c;
         self.sio = sio;
-        self.irq_pending = pending;
-        self.irq_at = at;
-        self.irq_committed = committed;
-        self.dma_wait = wait;
         self.halt_return = halt_return;
-        for (d, p) in self.dma.iter_mut().zip(pend) {
+        for (ch, (d, p)) in self.dma.iter_mut().zip(pend).enumerate() {
             d.pending_channel = p;
+            if wait & (1 << ch) != 0 {
+                self.tm.dma_due[ch] = 0;
+            }
         }
     }
 
-    /// The interrupt's short delay does not run while the processor is held up waiting on the bus
-    /// for a DMA: it can only be entered in a cycle the processor had to itself. It does run while
-    /// the processor is busy inside itself (a multiply, say) and while it is halted.
-    fn irq_stall(&mut self, n: u32) {
-        if self.irq_pending && self.irq_requested() {
-            self.irq_at += u64::from(n);
+    /// For a state with nothing of `lines` in it: what is asked for now is on its way.
+    pub(super) fn restart_lines(&mut self) {
+        let capture = self.io16(0xDE) & 0xB000 == 0xB000;
+        self.lines = Lines { looked: self.now(), halt_at: self.now(), capture, ..Lines::default() };
+        self.irq_changed(self.now());
+    }
+
+    /// The interrupt line as the instruction just run found it.
+    #[inline(always)]
+    pub fn irq_line(&mut self) -> bool {
+        let looked = self.lines.looked;
+        self.lines.irq.at(looked)
+    }
+
+    /// The processor stops until a flag IE allows is set.
+    pub fn halt(&mut self) {
+        self.halted = true;
+        self.lines.halt_at = self.now();
+    }
+
+    /// The cycle the halted processor starts again, if what ends the halt is on its way.
+    fn wakes_at(&mut self) -> Option<u64> {
+        let halt_at = self.lines.halt_at;
+        let seen = if self.lines.wake.at(halt_at) { Some(halt_at) } else { self.lines.wake.rises() };
+        seen.map(|t| t + Self::HALT_LEAVE)
+    }
+
+    /// Ends the halt if its time has come.
+    pub fn wake(&mut self) -> bool {
+        if self.wakes_at().is_none_or(|t| t > self.now()) {
+            return false;
         }
-    }
-
-    /// Starts the interrupt's delay running, if a flag is now set that IE allows and none is
-    /// already on its way. A flag that is cleared again inside the seven cycles is never taken.
-    pub fn irq_ready(&mut self) {
-        if !self.irq_requested() && !self.irq_committed {
-            self.irq_pending = false;
-        } else if !self.irq_pending {
-            self.irq_pending = true;
-            // A write to IE or IME only lands three cycles later, and the handler's own delay
-            // starts from that landing.
-            let from = self.now().max(self.irq_write_at);
-            self.irq_at = from + Self::IRQ_DELAY;
-        }
-    }
-
-    /// A write that would switch a pending interrupt off does not cancel it when its
-    /// delay runs out inside the three cycles the write takes to land: it is committed
-    /// and the processor still enters the handler.
-    /// `was_on`: the master switch before the write (off, nothing was on its way in).
-    fn irq_commit_check(&mut self, was_on: bool) {
-        // Only an interrupt whose delay has only just run out: one taken long ago has
-        // already been serviced, and its stale time must not commit it again.
-        let off = !self.irq_requested() || self.io[0x208] & 1 == 0;
-        if was_on && self.irq_pending && off && self.irq_at <= self.cycles + 2 && self.irq_at + 4 >= self.cycles {
-            self.irq_committed = true;
-        }
-    }
-
-    /// The seven cycles are gone: the processor enters the handler now, if the master switch
-    /// is on and its own interrupts are not masked. A committed interrupt enters even
-    /// though the switch was turned off after it was committed.
-    pub fn irq_line(&self) -> bool {
-        self.irq_elapsed() && (self.io[0x208] & 1 != 0 || self.irq_committed)
-    }
-
-    /// An interrupt is requested and its seven cycles are gone (the master switch is not looked
-    /// at: a halted console wakes for the flag either way, as the real one does).
-    pub fn irq_elapsed(&self) -> bool {
-        self.irq_pending && (self.irq_requested() || self.irq_committed) && self.now() >= self.irq_at
+        self.halted = false;
+        self.lines.looked = self.now();
+        true
     }
 
     pub fn irq_requested(&self) -> bool {
         self.io16(0x200) & self.io16(0x202) & 0x3FFF != 0
-    }
-
-    /// Cycles until the interrupt's seven cycles are gone, if one is on its way.
-    pub fn cycles_to_irq(&self) -> Option<u64> {
-        (self.irq_pending && self.irq_requested()).then(|| self.irq_at.saturating_sub(self.now()))
     }
 
     // ------------------------------------------------------------ timing
@@ -823,6 +868,7 @@ impl Bus {
     fn data(&mut self, addr: u32, word: bool, seq: bool) {
         if !self.in_dma {
             self.dma_catch_up();
+            self.lines.looked = self.now();
         }
         let seq = seq && addr & 0x1_FFFF != 0;
         let mut c = self.cost(addr, word, seq);
@@ -838,98 +884,38 @@ impl Bus {
         }
         #[cfg(feature = "gba_trace")]
         eprintln!("  {:6} data {addr:08X} {} {} +{c}", self.now(), if word { 32 } else { 16 }, if seq { "S" } else { "N" });
-        if self.in_dma {
-            self.irq_stall(c);
-        }
         self.tm.after_code = false;
-        if !self.in_dma {
-            self.tm.bus_end = self.now();
-        }
     }
 
-    /// Runs a DMA switched on to start straight away once its start-up time has passed: when
-    /// the CPU next wants the bus. If it came due while the CPU was only busy inside itself,
-    /// it ran alongside those cycles, so only what is left of it holds the CPU up.
+    /// Before the processor's next bus access: a DMA that has come due by now takes the bus first.
     #[inline(always)]
     fn dma_catch_up(&mut self) {
         // A SWP holds the bus for its read and write: nothing starts until it is done.
         if self.dma_locked {
             return;
         }
-        // The usual case, nothing due: decided here without a call.
-        if let Some(n) = self.next_dma {
-            if n > self.now() && self.dma_deferred == 0 {
-                return;
+        if self.dma_armed && self.now() >= self.fast_until {
+            // Something that starts one can have happened during this instruction.
+            self.run_pending();
+        }
+        while self.next_dma <= self.now() {
+            if !self.dma_run(0) {
+                break;
             }
         }
-        self.dma_catch_up_due();
     }
 
-    #[inline(never)]
-    fn dma_catch_up_due(&mut self) {
-        let now = self.now();
-        let next = match self.next_dma {
-            Some(v) => v,
-            None => {
-                let v = self.tm.dma_due.iter().copied().min().unwrap_or(u64::MAX);
-                self.next_dma = Some(v);
-                v
-            }
-        };
-        if next > now && self.dma_deferred == 0 {
-            return;
-        }
-        self.next_dma = None;
-        for ch in 0..4 {
-            let due = self.tm.dma_due[ch];
-            if due > now {
-                continue;
-            }
-            self.tm.dma_due[ch] = u64::MAX;
-            if self.io16(0xBA + ch * 12) & 0x8000 == 0 || !self.dma[ch].active {
-                continue;
-            }
-            let start = due.max(self.tm.bus_end);
-            // How long the transfer itself took, measured as the wall time it added: the
-            // old `pending - before` counted only what was left un-run, which is 1 minus
-            // the CPU's own pending cycles — 0 for a one-cycle idle, and a wrap to ~2^32
-            // for any more (the machine clock then jumped by billions of cycles, which
-            // only stayed hidden because 2^32 is a multiple of a 16-bit timer's period).
-            let total_before = self.cycles + u64::from(self.pending);
-            self.run_dma(ch);
-            let took = (self.cycles + u64::from(self.pending)).saturating_sub(total_before);
-            // The part of the transfer that already ran alongside the CPU's own cycles.
-            let overlap = total_before.saturating_sub(start).min(took) as u32;
-            // Take those cycles back out of the time charged: the trailing idle first,
-            // then the machine clock (and the scanline position with it, so the two stay
-            // in step), with the fast-forward horizon dropped so it is recomputed.
-            let mut rem = overlap;
-            let take = rem.min(self.pending);
-            self.pending -= take;
-            rem -= take;
-            if rem > 0 {
-                let lc = self.line_cycle;
-                // But not across a line edge the machine already crossed: its HBlank /
-                // new-line work already ran and would run twice. Then the handful of
-                // cycles stays in, and the timer reads a touch high for this one catch-up.
-                if lc >= rem && !(lc >= HBLANK_AT && lc - HBLANK_AT < rem) {
-                    self.cycles -= u64::from(rem);
-                    self.line_cycle -= rem;
-                    self.fast_until = 0;
-                }
-            }
-        }
-        // A HBlank/VBlank trigger that fell inside a SWP's lock runs now that it is clear.
-        if self.dma_deferred != 0 {
-            let deferred = std::mem::take(&mut self.dma_deferred);
-            for ch in 0..4 {
-                if deferred & (1 << ch) != 0
-                    && self.dma[ch].active
-                    && self.io16(0xBA + ch * 12) & 0x8000 != 0
-                {
-                    self.run_dma(ch);
-                }
-            }
+    /// Works out again when the next transfer is due.
+    fn note_dma(&mut self) {
+        self.next_dma = self.tm.dma_due.iter().copied().min().unwrap_or(u64::MAX);
+        self.dma_armed = (0..4).any(|ch| self.io16(0xBA + ch * 12) & 0xB000 > 0x8000);
+    }
+
+    /// Channel `ch` is due at cycle `at` (one that is due already, or busy, misses it).
+    fn dma_ask(&mut self, ch: usize, at: u64) {
+        if self.tm.dma_due[ch] == u64::MAX {
+            self.tm.dma_due[ch] = at;
+            self.next_dma = self.next_dma.min(at);
         }
     }
 
@@ -1010,13 +996,50 @@ impl Bus {
         LINE.saturating_sub(self.line_cycle).max(1)
     }
 
-    /// Internal CPU cycles: the bus is free (the prefetch buffer reads ahead), and the opcode
-    /// read after them is non-sequential.
+    /// Internal CPU cycles: the bus is free (the prefetch buffer reads ahead, and a DMA can run
+    /// alongside them), and the opcode read after them is non-sequential.
     pub fn idle(&mut self, n: u32) {
+        let end = self.now() + u64::from(n);
+        if self.next_dma < end || self.dma_armed && end >= self.fast_until {
+            self.idle_with_dma(n);
+        } else {
+            self.idle_only(n);
+        }
+        self.lines.looked = end - u64::from(n > 0);
+    }
+
+    fn idle_only(&mut self, n: u32) {
         #[cfg(feature = "gba_trace")]
         eprintln!("  {:6} idle +{n}", self.now());
         self.spend(n);
         self.tm.after_code = false;
+    }
+
+    #[inline(never)]
+    fn idle_with_dma(&mut self, n: u32) {
+        let end = self.now() + u64::from(n);
+        loop {
+            self.run_pending();
+            let now = self.now();
+            if now >= end {
+                break;
+            }
+            if self.next_dma <= now {
+                self.dma_run(end);
+                continue;
+            }
+            let left = (end - now) as u32;
+            let left = if self.dma_armed { left.min(self.to_event()) } else { left };
+            self.idle_only(u64::from(left).min(self.next_dma - now) as u32);
+        }
+        self.tm.after_code = false;
+    }
+
+    /// Cycles until the next line edge or timer overflow: what can start a DMA.
+    fn to_event(&mut self) -> u32 {
+        let edge = if self.line_cycle < HBLANK_AT { HBLANK_AT } else { LINE } - self.line_cycle;
+        let timer = self.next_timer_at().saturating_sub(self.cycles);
+        u64::from(edge).min(timer).max(1) as u32
     }
 
     /// An opcode read at `addr`, Thumb or ARM. `seq` is the CPU saying it follows on from the
@@ -1028,6 +1051,7 @@ impl Bus {
             return s.code(addr) & if thumb { 0xFFFF } else { !0 };
         }
         self.dma_catch_up();
+        self.lines.looked = self.now();
         let seq = seq && self.tm.after_code;
         self.exec_pc = addr;
         self.tm.thumb = thumb;
@@ -1039,7 +1063,6 @@ impl Bus {
             self.spend(c);
         }
         self.tm.after_code = true;
-        self.tm.bus_end = self.now();
         self.dma_was_last = false;
         self.run_pending();
         let v = self.opcode(addr, thumb);
@@ -1056,24 +1079,49 @@ impl Bus {
             let v = self.fetch16(addr);
             // What an unmapped read returns afterwards: the last opcode read, arranged by where
             // the code runs from (two halves of the same opcode for most of the memory map).
-            let other = |s: &Self, a: u32| s.fetch16(a);
-            self.open_bus = match addr >> 24 {
-                0x00 | 0x07 if addr & 2 == 0 => v | other(self, addr + 2) << 16,
-                0x00 | 0x07 => other(self, addr.wrapping_sub(2)) | v << 16,
-                0x03 if addr & 2 == 0 => v | other(self, addr.wrapping_sub(2)) << 16,
-                0x03 => other(self, addr.wrapping_sub(2)) | v << 16,
-                _ => v | v << 16,
-            };
+            if addr >> 24 == 0 {
+                self.open_bus = self.fetch32(addr & !3);
+            } else {
+                self.drive(addr, v, 2);
+            }
             v
         } else {
             let v = self.fetch32(addr);
-            self.open_bus = v;
+            self.drive(addr, v, 4);
             if addr < 0x4000 {
                 // What a BIOS read from outside returns: the last opcode the BIOS read.
                 self.bios_latch = v;
             }
             v
         }
+    }
+
+    /// A read or write leaves its value on the data lines, where a read nothing answers finds it.
+    /// A narrow one fills them with copies of itself, except in the memories that are 32 bits
+    /// wide: the small work RAM keeps what its other lanes last carried, and the sprite memory
+    /// always gives the whole word.
+    #[inline(always)]
+    fn drive(&mut self, addr: u32, v: u32, bytes: u32) {
+        self.open_bus = match addr >> 24 {
+            0x03 => {
+                let at = (addr & 3 & !(bytes - 1)) * 8;
+                let lanes = (u32::MAX >> (32 - 8 * bytes)) << at;
+                self.iwram_bus = self.iwram_bus & !lanes | v << at & lanes;
+                self.iwram_bus
+            }
+            0x07 => self.peek32(addr & !3),
+            0x02 | 0x05 | 0x06 | 0x08..=0x0F => match bytes {
+                1 => (v & 0xFF) * 0x0101_0101,
+                2 => (v & 0xFFFF) * 0x1_0001,
+                _ => v,
+            },
+            0x04 if addr & 0xFF_FFFF < 0x400 => match bytes {
+                1 => (v & 0xFF) * 0x0101_0101,
+                2 => (v & 0xFFFF) * 0x1_0001,
+                _ => v,
+            },
+            _ => return,
+        };
     }
 
     // ------------------------------------------------------------ CPU access
@@ -1108,7 +1156,9 @@ impl Bus {
         self.data(addr, false, false);
         self.run_pending();
         self.before_io_read(addr);
-        self.peek8(addr)
+        let v = self.peek8(addr);
+        self.drive(addr, v, 1);
+        v
     }
 
     pub fn read16(&mut self, addr: u32) -> u32 {
@@ -1122,7 +1172,9 @@ impl Bus {
         if self.eeprom_at(addr) {
             return u32::from(self.save.eeprom_read());
         }
-        self.fetch16(addr)
+        let v = self.fetch16(addr);
+        self.drive(addr, v, 2);
+        v
     }
 
     pub fn read32(&mut self, addr: u32) -> u32 {
@@ -1143,7 +1195,9 @@ impl Bus {
             let lo = u32::from(self.save.eeprom_read());
             return lo | u32::from(self.save.eeprom_read()) << 16;
         }
-        self.fetch32(addr)
+        let v = self.fetch32(addr);
+        self.drive(addr, v, 4);
+        v
     }
 
     /// The EEPROM's own address range (cartridges up to 16 MiB put it all over $0D000000).
@@ -1166,6 +1220,7 @@ impl Bus {
         self.data(addr, false, false);
         self.run_pending();
         self.poke8(addr, v);
+        self.drive(addr, u32::from(v), 1);
         self.run_pending();
     }
 
@@ -1183,6 +1238,7 @@ impl Bus {
             return;
         }
         self.poke16(addr & !1, v);
+        self.drive(addr, u32::from(v), 2);
         self.run_pending();
     }
 
@@ -1207,7 +1263,7 @@ impl Bus {
         // one go: the halfwords are written together, not one after the other with the machine
         // running in between (which would start the channel with half the setting in place).
         let a = (addr & 0xFF_FFFF) as usize;
-        let dma_cnt = (0xB8..0xE0).contains(&a) && (a - 0xB8) % 12 == 8;
+        let dma_cnt = (0xB8..0xE0).contains(&a) && (a - 0xB8) % 12 == 0;
         if addr >> 24 == 0x04 && dma_cnt {
             self.before_io_write();
             self.io_write16(a, v as u16);
@@ -1476,6 +1532,8 @@ impl Bus {
                 v
             }
             0x06 => self.line as u16,
+            // A flag can be read a cycle after it was raised.
+            0x202 if self.cycles < self.lines.raised.1 => self.io16(a) & !self.lines.raised.0,
             // Bits the console does not implement read back as zero, whatever was written: BG0
             // and BG1 have no affine wrap bit (13), a window register only holds six bits a
             // byte (its top two read zero), BLDCNT's top two bits and BLDALPHA's bits 5-7 and
@@ -1541,10 +1599,16 @@ impl Bus {
         match a {
             0xA0..=0xA3 => self.fifo_push(0, v as i8),
             0xA4..=0xA7 => self.fifo_push(1, v as i8),
-            0x202 | 0x203 => self.io[a] &= !v,
+            0x202 | 0x203 => {
+                self.io[a] &= !v;
+                self.irq_changed(self.now());
+            }
             0x300 | 0x301 if self.exec_pc >= 0x4000 => {} // only the BIOS can reach these
-            0x301 => self.halted = true,
+            0x301 => self.halt(),
             _ => {
+                if a == 0x84 && v & 0x80 == 0 {
+                    self.fifo.iter_mut().for_each(|f| f.data.clear());
+                }
                 if let Some(r) = Self::psg_reg(a) {
                     self.apu.write(r, v);
                     self.io[a] = v;
@@ -1598,6 +1662,10 @@ impl Bus {
                 self.io_write8(a + 1, (v >> 8) as u8);
             }
             0x60..=0x9F => {
+                if a == 0x84 && v & 0x80 == 0 {
+                    // Switching the sound off empties the queues.
+                    self.fifo.iter_mut().for_each(|f| f.data.clear());
+                }
                 for (i, b) in [(a, v as u8), (a + 1, (v >> 8) as u8)] {
                     if let Some(r) = Self::psg_reg(i) {
                         self.apu.write(r, b);
@@ -1618,10 +1686,10 @@ impl Bus {
                 if hi && !was && on {
                     self.dma_enable(ch);
                 }
-                if !on {
+                if hi && !on {
                     self.tm.dma_due[ch] = u64::MAX;
-                    self.next_dma = None;
                 }
+                self.note_dma();
             }
             0x100 | 0x104 | 0x108 | 0x10C => {
                 // Like the control register it lands a cycle after the write: a timer that
@@ -1690,36 +1758,18 @@ impl Bus {
             0x202 => {
                 let cur = self.io16(0x202);
                 self.set_io16(0x202, cur & !v);
-                self.irq_commit_check(self.io[0x208] & 1 != 0);
-                // Clearing a flag inside the interrupt's seven cycles cancels it.
-                if self.io16(0x202) & self.io16(0x200) == 0 && !self.irq_committed {
-                    self.irq_pending = false;
-                }
+                self.irq_changed(self.now());
             }
             0x300 if self.exec_pc >= 0x4000 => {}
             0x300 => {
                 // The flag that says the console has started, once set, stays set; HALTCNT is
                 // the high byte.
                 self.io[0x300] |= v as u8 & 1;
-                self.halted = true;
+                self.halt();
             }
-            // Switching interrupts on (IE) or the master switch (IME) starts the seven cycles
-            // from the write, not from whenever the flag was raised.
             0x200 | 0x208 => {
-                // A change to IE or IME lands three cycles after the write (GBAHawk,
-                // GBA_System.cpp: "changes to IRQ that happen due to writes should take place in
-                // 3 cycles"). The delay before the handler is entered starts from there.
-                let was_on = self.io[0x208] & 1 != 0;
                 self.set_io16(a, v);
-                self.irq_write_at = self.cycles + 3;
-                self.irq_commit_check(was_on);
-                self.irq_ready();
-                // A flag that was raised while interrupts were masked has already run
-                // its delay out: turning the switch on starts the seven cycles again
-                // from this write, it does not enter the handler at once.
-                if self.irq_requested() && self.irq_pending && self.now() >= self.irq_at {
-                    self.irq_at = self.now().max(self.irq_write_at);
-                }
+                self.irq_changed(self.now());
             }
             _ => self.set_io16(a, v),
         }
@@ -1741,9 +1791,7 @@ impl Bus {
         self.dma_reload_count(ch);
         if (self.io16(base + 10) >> 12) & 3 == 0 {
             // It starts two cycles after the write that switched it on has ended.
-            // P7 exp: channel 0 needs two more (see start-delay vs prefetcher_dma).
-            self.tm.dma_due[ch] = self.cycles + if ch == 0 { 4 } else { 2 };
-            self.next_dma = None;
+            self.tm.dma_due[ch] = self.now() + 2;
         }
     }
 
@@ -1757,81 +1805,64 @@ impl Bus {
         }
     }
 
+    /// Something `timing` waits for happened now: the channels that wait for it come due a cycle
+    /// later.
     fn trigger_dma(&mut self, timing: u16) {
         for ch in 0..4 {
             let cnt = self.io16(0xBA + ch * 12);
             if cnt & 0x8000 != 0 && (cnt >> 12) & 3 == timing && self.dma[ch].active {
-                if timing == 3 && (ch == 1 || ch == 2) {
-                    continue; // sound DMA is triggered by its FIFO
-                }
-                if self.dma_locked {
-                    // A SWP is holding the bus: this channel waits until the lock clears
-                    // (the next bus access runs it) instead of landing between the SWP's
-                    // read and write. Sound DMA is left alone: its destination is always
-                    // the sound FIFO, so it can never write the SWP's address.
-                    self.dma_deferred |= 1 << ch;
-                    continue;
-                }
-                if self.cycles < self.dma_end[ch] {
-                    continue; // still busy with the last one, whose time is yet to be run through
-                }
-                self.run_dma(ch);
+                self.dma_ask(ch, self.cycles + Self::DMA_AFTER_EDGE);
             }
         }
     }
 
-    /// Runs channel `ch`'s transfer, one unit at a time, letting the rest of the machine catch
-    /// up after each unit. That matters: a line's HBlank, a timer's overflow and the sound all
-    /// happen while a long transfer is under way, and a higher-numbered priority channel that
-    /// comes due then takes the bus between two of its units, as it does on the console.
-    fn run_dma(&mut self, ch: usize) {
-        if self.in_dma {
-            // A DMA came due while another is running: it waits its turn in that run.
-            // The one that is running does not queue itself, though: a transfer longer than its
-            // own period (a VBlank one of a whole frame or more) misses the trigger, where
-            // queueing it had it start over for ever and the console never got the bus back.
-            if self.dma_running != ch as u8 {
-                self.dma_wait |= 1 << ch;
-            }
-            return;
-        }
+    const DMA_AFTER_EDGE: u64 = 2;
+
+    /// Runs the transfers that have come due, the lowest channel number first, letting the rest
+    /// of the machine catch up after each unit: a line's HBlank, a timer's overflow and the sound
+    /// all happen while a long transfer is under way, and a higher priority channel that comes
+    /// due then takes the bus between two of its units, as it does on the console. The bus takes
+    /// a cycle to hand over and one to come back; one transfer after another needs neither.
+    /// Says whether it got through them all.
+    /// `busy`: the cycle up to which the processor is only busy inside itself (not held up).
+    #[inline(never)]
+    fn dma_run(&mut self, busy: u64) -> bool {
+        self.run_pending();
         // A transfer can read and write the sound registers: the sound chip catches up first.
         self.sync_sound();
         self.fast_until = 0;
         self.in_dma = true;
-        self.dma_wait = 1 << ch;
         let start = self.now();
-        while self.dma_wait != 0 {
+        let saves = |a: u32| a >> 24 >= 0x0E;
+        let first = (0..4).find(|&c| self.tm.dma_due[c] <= start).unwrap_or(0);
+        self.idle_only(if saves(self.dma[first].src) && saves(self.dma[first].dst) { 3 } else { 1 });
+        self.dma_advance();
+        let mut done = true;
+        while let Some(ch) = (0..4).find(|&c| self.tm.dma_due[c] <= self.now()) {
             if self.now() - start > FRAME {
                 // Channels that keep coming due during each other hold the bus for good, on the
                 // console as well, but its picture goes on. So does this one: what is waiting
                 // runs at the next bus access, and the frame gets to end in between.
-                self.dma_deferred |= std::mem::take(&mut self.dma_wait);
+                done = false;
                 break;
             }
-            // The lowest channel number waiting is the highest priority, as on the console.
-            let running = (0..4).find(|c| self.dma_wait & (1 << c) != 0).unwrap();
-            self.dma_wait &= !(1 << running);
-            // A channel cut into part way puts itself back in the queue, to carry on after.
-            self.dma_running = running as u8;
-            self.dma_channel(running);
-            self.dma_running = NO_CHANNEL;
-            self.dma_end[running] = self.now();
+            self.dma_channel(ch);
+            self.note_dma();
         }
+        self.idle_only(1);
+        let end = self.now();
+        self.lines.irq.stall(start.max(busy), end);
         self.in_dma = false;
+        self.note_dma();
+        self.run_pending();
+        done
     }
 
     /// Lets the rest of the machine run through the cycles a DMA has spent, so everything that
     /// happens at its own cycle happens at it.
     fn dma_advance(&mut self) {
-        // Already inside the clock: whatever this DMA spent is run through by the loop that is
-        // running, and advancing again here would count the same cycles twice.
-        if self.in_advance {
-            return;
-        }
-        while self.pending > 0 {
-            let n = self.pending;
-            self.pending = 0;
+        let n = std::mem::take(&mut self.pending);
+        if n > 0 {
             self.advance(n);
         }
     }
@@ -1850,89 +1881,94 @@ impl Bus {
         #[cfg(feature = "gba_trace")]
         eprintln!("DMA{ch} start now={} src={:08X} dst={:08X} cnt={:04X} resume={:?}", self.now(), self.dma[ch].src, self.dma[ch].dst, cnt, resume);
         let (mut s, mut d) = (self.dma[ch].src, self.dma[ch].dst);
-        // Two internal cycles, half before the transfer and half after it; the first unit is a
-        // non-sequential read and write, and every one after it sequential. With both ends on
-        // the cartridge its bus is already open after the first read, so the first write is
-        // sequential too.
-        let cart = |a: u32| (0x08..=0x0F).contains(&(a >> 24));
-        let both_cart = cart(s) && cart(d);
-        // Out of the cartridge the address only ever counts up, whatever the setting says: the
-        // cartridge does its own counting.
-        let sctl = if (0x08..=0x0D).contains(&(s >> 24)) { 0 } else { sctl };
-        let (mut left, first_seq) = match resume {
-            Some((left, seq)) => (left, seq),
+        // The cartridge does its own counting, always upwards: it is given an address once, by
+        // whichever end gets there first, and both ends then read and write on from it whatever
+        // their own addresses say.
+        let in_rom = |a: u32| (0x08..=0x0D).contains(&(a >> 24));
+        let mut rom = [s, d].into_iter().find(|&a| in_rom(a));
+        // The first unit is a non-sequential read and write, and every one after it sequential,
+        // except the one after an end's own address was at the end of a 128 KiB block.
+        let last = 0x2_0000 - step;
+        let (mut seq, mut s_edge, mut d_edge) = (false, false, false);
+        let mut left = match resume {
+            Some((left, _)) => left,
             None => {
                 let count = if fifo { 4 } else { self.dma[ch].count };
                 if self.dma[ch].dst >> 24 == 0x0D {
                     self.save.eeprom_dma(count);
                 }
-                self.idle(1);
-                (count, false)
+                count
             }
         };
         while left > 0 {
-            let seq = first_seq || left < if fifo { 4 } else { self.dma[ch].count };
             // Below the work RAM nothing answers a transfer (the BIOS only opens up to the
             // processor): the channel carries what it carried last once more.
             let nothing = s < 0x0200_0000;
-            let v = if word {
-                self.data(s & !3, true, seq);
-                if nothing {
-                    self.dma_bus[ch]
-                } else if self.eeprom_at(s) {
-                    let lo = u32::from(self.save.eeprom_read());
-                    lo | u32::from(self.save.eeprom_read()) << 16
-                } else {
-                    self.peek32(s & !3)
-                }
+            let from = if in_rom(s) { rom.unwrap_or(s) } else { s } & !(step - 1);
+            self.data(from, word, seq && !s_edge);
+            self.dma_advance();
+            s_edge = in_rom(s) && s & 0x1_FFFF & !(step - 1) == last;
+            let v = if nothing {
+                self.dma_bus[ch]
+            } else if self.eeprom_at(from) {
+                let lo = u32::from(self.save.eeprom_read());
+                if word { lo | u32::from(self.save.eeprom_read()) << 16 } else { lo | lo << 16 }
+            } else if word {
+                self.peek32(from)
             } else {
-                self.data(s & !1, false, seq);
-                if nothing {
-                    self.dma_bus[ch]
-                } else {
-                    // A halfword sits on both halves of the lines.
-                    let h = if self.eeprom_at(s) {
-                        u32::from(self.save.eeprom_read())
-                    } else {
-                        self.peek16(s & !1)
-                    };
-                    h | h << 16
-                }
+                // A halfword sits on both halves of the lines.
+                self.peek16(from) * 0x1_0001
             };
+            if !nothing {
+                self.drive(from, v, step);
+                // The channel carries the halfword on both halves, wherever it read it.
+                self.open_bus = v;
+            }
+            if in_rom(s) {
+                rom = Some(from.wrapping_add(step));
+            }
             self.dma_bus[ch] = v;
-            self.open_bus = v;
             self.dma_was_last = true;
             self.dma_last = v;
-            let seq = seq || both_cart;
-            if word {
-                self.data(d & !3, true, seq);
-                self.poke16(d & !3, v as u16);
-                self.poke16((d & !3) + 2, (v >> 16) as u16);
-            } else {
-                self.data(d & !1, false, seq);
-                self.poke16(d & !1, (v >> ((d & 2) * 8)) as u16);
-            }
             s = match sctl { 0 | 3 => s.wrapping_add(step), 1 => s.wrapping_sub(step), _ => s };
+            if in_rom(s) && rom.is_none() {
+                rom = Some(s);
+            }
+            let to = if in_rom(d) { rom.unwrap_or(d) } else { d } & !(step - 1);
+            self.data(to, word, (seq || in_rom(from) && in_rom(d)) && !d_edge);
+            self.dma_advance();
+            d_edge = in_rom(d) && d & 0x1_FFFF & !(step - 1) == last;
+            if word {
+                self.poke16(to, v as u16);
+                self.poke16(to + 2, (v >> 16) as u16);
+            } else {
+                self.poke16(to, (v >> ((to & 2) * 8)) as u16);
+            }
+            self.drive(to, v, step);
+            if in_rom(d) {
+                rom = Some(to.wrapping_add(step));
+            }
             d = match dctl { 0 | 3 => d.wrapping_add(step), 1 => d.wrapping_sub(step), _ => d };
+            if in_rom(d) && rom.is_none() {
+                rom = Some(d);
+            }
+            seq = true;
             self.dma[ch].src = s;
             self.dma[ch].dst = d;
             left -= 1;
-            self.dma_advance();
-            if left > 0 && (0..ch).any(|c| self.dma_wait & (1 << c) != 0) {
+            if left > 0 && self.tm.dma_due[ch] == u64::MAX {
+                return; // it switched itself off
+            }
+            if left > 0 && (0..ch).any(|c| self.tm.dma_due[c] <= self.now()) {
                 // A higher priority channel has come due: this one stops here, part way, and
                 // carries on from its next unit once that one has run.
-                self.dma[ch].pending_channel = Some((left, true));
-                self.dma_wait |= 1 << ch;
+                self.dma[ch].pending_channel = Some((left, false));
                 return;
             }
         }
-        if resume.is_none() {
-            // The second half of the transfer's internal cycles, charged only when the
-            // transfer started fresh, as the console charges them.
-            self.idle(1);
-        }
+        self.tm.dma_due[ch] = u64::MAX;
         if cnt & 0x4000 != 0 {
-            self.request_irq(IRQ_DMA0 << ch);
+            self.request_irq_at(IRQ_DMA0 << ch, self.now() + 1);
         }
         let timing = (cnt >> 12) & 3;
         if cnt & 0x200 != 0 && timing != 0 {
@@ -1952,13 +1988,13 @@ impl Bus {
 
     // ------------------------------------------------------------ sound
 
-    /// Asks the channel for a refill now: the copy that keeps its queue full.
-    fn fifo_refill(&mut self, n: usize) {
+    /// Asks for a refill of sound queue `n`: the copy that keeps it full comes due at `at`.
+    fn fifo_refill(&mut self, n: usize, at: u64) {
         let want = 0x0400_00A0 + 4 * n as u32;
         for ch in 1..3 {
             let cnt = self.io16(0xBA + ch * 12);
             if cnt & 0x8000 != 0 && (cnt >> 12) & 3 == 3 && self.dma[ch].dst == want {
-                self.run_dma(ch);
+                self.dma_ask(ch, at);
             }
         }
     }
@@ -1971,9 +2007,11 @@ impl Bus {
         if self.io[0x84] & 0x80 == 0 {
             return;
         }
+        // The write that fills the last place leaves the queue empty: its counter goes round.
         let f = &mut self.fifo[n];
-        if f.data.len() < 32 {
-            f.data.push(v);
+        f.data.push(v);
+        if f.data.len() >= 32 {
+            f.data.clear();
         }
     }
 
@@ -2025,7 +2063,7 @@ impl Bus {
             // starts three cycles after that (GBAHawk, GBA_System.cpp), which is what the timing
             // programs measure.
             if self.fifo[n].data.len() <= 14 {
-                self.fifo_due[n] = self.cycles + 2;
+                self.fifo_refill(n, at + 3);
             }
         }
     }
@@ -2207,7 +2245,7 @@ impl Bus {
         self.timers[i].counter = if at <= landed { old } else { self.timers[i].reload };
         self.tm.timer_at[i] = at;
         if self.timers[i].ctrl & 0x40 != 0 {
-            self.request_irq(IRQ_TIMER0 << i);
+            self.request_irq_at(IRQ_TIMER0 << i, at);
         }
         if i < 2 {
             self.timer_overflow_sound(i, at);
@@ -2266,8 +2304,6 @@ impl Bus {
     /// the full way) while anything shorter-lived is under way.
     fn work_out_fast_until(&mut self) -> u64 {
         if self.in_dma
-            || self.fifo_due != [0; 2]
-            || self.irq_write_at != 0
             || self.cycles_to_sio().is_some()
             || self.apu.hq
             || self.apu.out_hz == 0
@@ -2292,29 +2328,8 @@ impl Bus {
     #[inline(never)]
     fn run_pending_full(&mut self) {
         self.sync_sound();
-        // A write to IE or IME only takes effect three cycles after it was made, so the line is
-        // looked at again once that has passed (the timing programs write IE around the moment a
-        // flag comes up and measure which wins).
-        for n in 0..2 {
-            if self.fifo_due[n] != 0 && self.cycles >= self.fifo_due[n] {
-                self.fifo_due[n] = 0;
-                self.fifo_refill(n);
-            }
-        }
-        if self.irq_write_at != 0 && self.cycles >= self.irq_write_at {
-            self.irq_write_at = 0;
-            self.irq_ready();
-        }
-        let start = self.cycles;
-        while self.pending > 0 {
-            if self.frame_ready && self.cycles - start > FRAME {
-                // Transfers that come due faster than they can be done: the frame gets to end
-                // all the same, and what they still owe is run through after it.
-                self.fast_until = 0;
-                return;
-            }
-            let n = self.pending;
-            self.pending = 0;
+        let n = std::mem::take(&mut self.pending);
+        if n > 0 {
             self.advance(n);
         }
         self.fast_until = self.work_out_fast_until();
@@ -2326,7 +2341,6 @@ impl Bus {
     fn advance(&mut self, n: u32) {
         self.sync_sound();
         self.fast_until = 0;
-        self.in_advance = true;
         let mut left = n;
         while left > 0 {
             let boundary = if self.line_cycle < HBLANK_AT { HBLANK_AT } else { LINE };
@@ -2357,7 +2371,6 @@ impl Bus {
             self.sio_tick();
         }
         self.sound(n);
-        self.in_advance = false;
     }
 
     /// The background enables as they stand after a state load: the live DISPCNT, with no
@@ -2444,7 +2457,7 @@ impl Bus {
         // scripts/mgba-suite-build/src/interrupt.c), and ungating regressed
         // Alyosha's Halt_DMA_IRQ_Read_OAM. The gates stay.
         if self.io16(4) & 0x10 != 0 {
-            self.request_irq(IRQ_HBLANK);
+            self.request_irq_at(IRQ_HBLANK, self.cycles + 1);
         }
         if self.line < 160 {
             self.trigger_dma(2);
@@ -2468,26 +2481,37 @@ impl Bus {
             self.frame_ready = true;
             self.ppu.reload_affine(&self.io, true);
             if stat & 0x08 != 0 {
-                self.request_irq(IRQ_VBLANK);
+                self.request_irq_at(IRQ_VBLANK, self.cycles + 1);
             }
             self.trigger_dma(1);
         }
         if self.line == u32::from(self.io[5]) && stat & 0x20 != 0 {
-            self.request_irq(IRQ_VCOUNT);
+            self.request_irq_at(IRQ_VCOUNT, self.cycles + 2);
         }
-        // Video-capture DMA (DMA3 special timing) runs on lines 2-161.
-        if (2..162).contains(&self.line) {
-            let cnt = self.io16(0xDE);
-            if cnt & 0x8000 != 0 && (cnt >> 12) & 3 == 3 && self.dma[3].active {
-                self.run_dma(3);
+        // Video-capture DMA (DMA3 special timing) runs on lines 2-161, in a frame that found it on
+        // when the last one's picture had ended, and is then switched off.
+        let on = self.io16(0xDE) & 0xB000 == 0xB000 && self.dma[3].active;
+        match self.line {
+            2..=161 if on && self.lines.capture => self.dma_ask(3, self.cycles + 5),
+            162 if on && self.lines.capture => {
+                self.dma[3].active = false;
+                self.tm.dma_due[3] = u64::MAX;
+                let cnt = self.io16(0xDE);
+                self.set_io16(0xDE, cnt & 0x7FFF);
+                self.note_dma();
             }
+            163 => self.lines.capture = on,
+            _ => {}
         }
     }
 
     /// While halted: jump to the next display event (timers and sound run in step).
     pub fn halt_skip(&mut self) {
-        self.dma_catch_up();
         self.run_pending();
+        if self.next_dma <= self.now() {
+            self.dma_run(u64::MAX);
+            return;
+        }
         let mut to = if self.line_cycle < HBLANK_AT { HBLANK_AT - self.line_cycle } else { LINE - self.line_cycle };
         if let Some(t) = self.cycles_to_timer_irq() {
             to = to.min(t.min(256) as u32);
@@ -2497,11 +2521,9 @@ impl Bus {
         if let Some(d) = self.cycles_to_sio() {
             to = to.min(d.min(256) as u32);
         }
-        // A halt also ends on the interrupt's own delay running out, which is when the
-        // processor actually enters the handler.
-        if let Some(d) = self.cycles_to_irq() {
-            to = to.min(d.min(256) as u32);
-        }
+        // The processor starts again at its own cycle, and a DMA can run meanwhile.
+        let next = self.wakes_at().unwrap_or(u64::MAX).min(self.next_dma);
+        to = to.min((next - self.now()).min(256) as u32);
         self.pending += to.clamp(1, 256);
         self.run_pending();
     }

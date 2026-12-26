@@ -85,6 +85,7 @@ impl Gba {
         let mut bus = Bus::new(rom);
         bus.bios = bios;
         bus.real_bios = true;
+        bus.power_on();
         Ok(Gba { cpu: Cpu::power_on(), bus, idle_skip: false, idle: IdleWatch::default(), cheats: Default::default() })
     }
 
@@ -100,8 +101,7 @@ impl Gba {
             }
         }
         if self.bus.halted {
-            if self.bus.irq_elapsed() {
-                self.bus.halted = false;
+            if self.bus.wake() {
                 if !self.bus.irq_line() {
                     // A flag came up that no handler will be entered for (IME off, or the
                     // processor told to ignore interrupts): the wait simply ends and the game
@@ -194,6 +194,8 @@ impl Gba {
         out.extend(bincode::serialize(&self.bus.cycle_state()).unwrap_or_default());
         // Last, the recorded sound on its way out.
         out.extend(bincode::serialize(&self.bus.fifo_out).unwrap_or_default());
+        // And the interrupts on their way to the processor.
+        out.extend(bincode::serialize(&self.bus.lines).unwrap_or_default());
         out
     }
 
@@ -225,6 +227,7 @@ impl Gba {
         let mut next: Gba = crate::state_decode(&data[8..])?;
         let used = 8 + bincode::serialized_size(&next).map_err(|e| e.to_string())? as usize;
         next.bus.hold_fifo_levels();
+        let mut has_lines = false;
         match data.get(used..).filter(|rest| !rest.is_empty()) {
             Some(rest) => {
                 let (pipe, tm, chip): (cpu::CpuPipe, bus::BusTiming, crate::apu::Chip) = crate::state_decode(rest)?;
@@ -242,6 +245,11 @@ impl Gba {
                         next.bus.set_cycle_state(c);
                         if let Some(Ok(f)) = tail.get(used..).filter(|t| !t.is_empty()).map(crate::state_decode) {
                             next.bus.fifo_out = f;
+                            let end = used + bincode::serialized_size(&next.bus.fifo_out).map_or(tail.len(), |n| n as usize);
+                            if let Some(Ok(l)) = tail.get(end..).filter(|t| !t.is_empty()).map(crate::state_decode) {
+                                next.bus.lines = l;
+                                has_lines = true;
+                            }
                         }
                     }
                 }
@@ -252,6 +260,9 @@ impl Gba {
                 next.bus.tm.timer_at = [next.bus.cycles; 4];
                 next.bus.apu.adopt_legacy();
             }
+        }
+        if !has_lines {
+            next.bus.restart_lines();
         }
         next.bus.apu.agb = true;
         // The parts on the board come from the cartridge, not from the state: one saved before a
@@ -314,8 +325,11 @@ fn looks_like_current_layout(data: &[u8]) -> bool {
     match tail.get(used..) {
         Some([]) => true,
         // The recorded sound on its way out, in states made since.
-        Some(rest) => crate::state_decode::<fifo_filter::FifoFilter>(rest)
-            .is_ok_and(|f| bincode::serialized_size(&f).is_ok_and(|n| n as usize == rest.len())),
+        Some(rest) => crate::state_decode::<fifo_filter::FifoFilter>(rest).is_ok_and(|f| {
+            // And the interrupts on their way, in newer ones still.
+            let lines = bincode::serialized_size(&bus::Lines::default()).unwrap_or(0);
+            bincode::serialized_size(&f).is_ok_and(|n| [n, n + lines].contains(&(rest.len() as u64)))
+        }),
         None => false,
     }
 }
